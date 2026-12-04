@@ -7,7 +7,7 @@ It asks for the call history only if you open the call history editor or have bl
 It can read texts only while you edit them, and it can never send one.
 Saved contacts always get through. If anything goes wrong while checking a call, the call is let through.
 
-**Status:** 0.7.0. Version 1, the blocking extras, the call history editor and the text editor are built, and testing on a real phone is under way.
+**Status:** 0.7.1. Version 1, the blocking extras, the call history editor and the text editor are built, and testing on a real phone is under way.
 
 - Blocks any country code or longer prefix you add. `+213` (Algeria) is there from the start.
 - Can block all foreign numbers, except countries you choose to let through.
