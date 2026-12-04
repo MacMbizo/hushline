@@ -100,6 +100,68 @@ interface HushlineDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun replaceAllowed(entries: List<AllowedNumberEntity>)
 
+    @Query("SELECT * FROM history_changes ORDER BY id DESC")
+    fun observeChanges(): Flow<List<HistoryChangeEntity>>
+
+    @Query("SELECT * FROM history_changes ORDER BY id DESC LIMIT 1")
+    suspend fun lastChange(): HistoryChangeEntity?
+
+    @Query("SELECT * FROM history_changed_rows WHERE changeId = :changeId ORDER BY id")
+    suspend fun changedRows(changeId: Long): List<HistoryChangedRowEntity>
+
+    @Insert
+    suspend fun insertChange(change: HistoryChangeEntity): Long
+
+    @Insert
+    suspend fun insertChangedRows(rows: List<HistoryChangedRowEntity>)
+
+    @Query("DELETE FROM history_changes WHERE id = :id")
+    suspend fun deleteChange(id: Long)
+
+    @Query("DELETE FROM history_changes")
+    suspend fun deleteAllChanges()
+
+    @Query("DELETE FROM history_changes WHERE id NOT IN (SELECT id FROM history_changes ORDER BY id DESC LIMIT :keep)")
+    suspend fun deleteOldChanges(keep: Int)
+
+    @Query("DELETE FROM history_changed_rows WHERE changeId NOT IN (SELECT id FROM history_changes)")
+    suspend fun deleteOrphanedRows()
+
+    @Query("DELETE FROM history_changed_rows WHERE id = :id")
+    suspend fun deleteChangedRow(id: Long)
+
+    @Query("UPDATE history_changed_rows SET rowId = :newRowId WHERE rowId = :oldRowId")
+    suspend fun renumberChangedRows(oldRowId: Long, newRowId: Long)
+
+    /** Returns the id of the change. Only the newest [MAX_CHANGES] are kept. */
+    @Transaction
+    suspend fun recordChange(change: HistoryChangeEntity, rows: List<Pair<Long, HistoryRow>>): Long {
+        val id = insertChange(change)
+        insertChangedRows(rows.map { (rowId, row) -> HistoryChangedRowEntity(changeId = id, rowId = rowId, json = row.toJson()) })
+        deleteOldChanges(MAX_CHANGES)
+        deleteOrphanedRows()
+        return id
+    }
+
+    @Transaction
+    suspend fun forgetChange(id: Long) {
+        deleteChange(id)
+        deleteOrphanedRows()
+    }
+
+    @Transaction
+    suspend fun forgetAllChanges() {
+        deleteAllChanges()
+        deleteOrphanedRows()
+    }
+
+    /** A call that is put back gets a new id, so older changes to the same call have to follow it. */
+    @Transaction
+    suspend fun rowRestored(saved: HistoryChangedRowEntity, newRowId: Long) {
+        deleteChangedRow(saved.id)
+        renumberChangedRows(saved.rowId, newRowId)
+    }
+
     /** Adds to what is already here. Where both have the same prefix or number, the backup wins. All or nothing. */
     @Transaction
     suspend fun restore(backup: Backup) {
@@ -139,6 +201,9 @@ private const val HOME_CODE = "home_code"
 private const val NOTIFY_BLOCKED = "notify_blocked"
 private const val TRUSTED_CODES = "trusted_codes"
 private const val KEEP_DAYS = "keep_days"
+private const val REMOVE_FROM_HISTORY_SINCE = "remove_from_history_since"
+
+private const val MAX_CHANGES = 20
 
 /** Every setting that has never been saved has its default here. */
 data class AppSettings(
@@ -151,11 +216,13 @@ data class AppSettings(
     val trustedCodes: Set<String> = emptySet(),
     /** How long blocked calls stay listed. Null keeps them until they are cleared. */
     val keepDays: Int? = null,
+    /** Calls rejected since this moment are taken out of the phone's own history. Null leaves them there. */
+    val removeFromHistorySince: Long? = null,
 ) {
     /** Blocked calls older than this are deleted, or null to keep them all. */
     fun oldestKept(nowMillis: Long): Long? = keepDays?.let { nowMillis - it * 86_400_000L }
 
-    /** Everything except the pause, which belongs to the moment and not to a backup. */
+    /** Leaves out the pause, which belongs to the moment, and the history switch, which depends on a permission. */
     fun toBackupEntities(): List<SettingEntity> = listOf(
         SettingEntity(BLOCK_FOREIGN, blockForeign.toString()),
         SettingEntity(HOME_CODE, homeCode),
@@ -175,6 +242,7 @@ fun List<SettingEntity>.toAppSettings(): AppSettings {
         notifyBlocked = saved[NOTIFY_BLOCKED]?.toBooleanStrictOrNull() ?: default.notifyBlocked,
         trustedCodes = saved[TRUSTED_CODES].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(),
         keepDays = saved[KEEP_DAYS]?.toIntOrNull()?.takeIf { it > 0 },
+        removeFromHistorySince = saved[REMOVE_FROM_HISTORY_SINCE]?.toLongOrNull()?.takeIf { it > 0 },
     )
 }
 
@@ -182,6 +250,9 @@ suspend fun HushlineDao.pauseUntil(millis: Long) = putSetting(SettingEntity(PAUS
 suspend fun HushlineDao.setBlockForeign(on: Boolean) = putSetting(SettingEntity(BLOCK_FOREIGN, on.toString()))
 suspend fun HushlineDao.setHomeCode(code: String) = putSetting(SettingEntity(HOME_CODE, code))
 suspend fun HushlineDao.setNotifyBlocked(on: Boolean) = putSetting(SettingEntity(NOTIFY_BLOCKED, on.toString()))
+suspend fun HushlineDao.setRemoveFromHistory(on: Boolean) =
+    putSetting(SettingEntity(REMOVE_FROM_HISTORY_SINCE, (if (on) System.currentTimeMillis() else 0).toString()))
+
 suspend fun HushlineDao.setTrustedCodes(codes: Set<String>) =
     putSetting(SettingEntity(TRUSTED_CODES, codes.sorted().joinToString(",")))
 
@@ -207,9 +278,12 @@ suspend fun HushlineDao.screeningConfig(): ScreeningConfig {
 }
 
 @Database(
-    entities = [RuleEntity::class, BlockedCallEntity::class, AllowedNumberEntity::class, SettingEntity::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    entities = [
+        RuleEntity::class, BlockedCallEntity::class, AllowedNumberEntity::class, SettingEntity::class,
+        HistoryChangeEntity::class, HistoryChangedRowEntity::class,
+    ],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class HushlineDatabase : RoomDatabase() {
     abstract fun dao(): HushlineDao

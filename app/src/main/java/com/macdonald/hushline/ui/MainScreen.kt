@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
@@ -26,10 +27,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,6 +50,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +81,10 @@ import com.macdonald.hushline.data.AllowedNumberEntity
 import com.macdonald.hushline.data.AppSettings
 import com.macdonald.hushline.data.Backup
 import com.macdonald.hushline.data.BackupException
+import com.macdonald.hushline.data.CALL_HISTORY_PERMISSIONS
+import com.macdonald.hushline.data.CallHistoryStore
 import com.macdonald.hushline.data.RuleEntity
+import com.macdonald.hushline.data.canEditCallHistory
 import com.macdonald.hushline.data.pauseUntil
 import com.macdonald.hushline.data.pruneBlocked
 import com.macdonald.hushline.data.screeningConfig
@@ -85,6 +92,7 @@ import com.macdonald.hushline.data.setBlockForeign
 import com.macdonald.hushline.data.setHomeCode
 import com.macdonald.hushline.data.setKeepDays
 import com.macdonald.hushline.data.setNotifyBlocked
+import com.macdonald.hushline.data.setRemoveFromHistory
 import com.macdonald.hushline.data.setTrustedCodes
 import com.macdonald.hushline.data.toAppSettings
 import com.macdonald.hushline.screening.BlockedNotifier
@@ -92,9 +100,11 @@ import com.macdonald.hushline.screening.PauseTileService
 import com.macdonald.hushline.screening.holdsScreeningRole
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val NEW_ENTRY = 0L
 private const val RECENT_CALLS = 3
@@ -105,6 +115,7 @@ private data class Health(
     val backgroundRestricted: Boolean,
     val batteryUnrestricted: Boolean,
     val notificationsAllowed: Boolean,
+    val historyAllowed: Boolean,
 )
 
 private fun readHealth(context: Context): Health {
@@ -116,6 +127,7 @@ private fun readHealth(context: Context): Health {
         batteryUnrestricted = context.getSystemService(PowerManager::class.java)
             .isIgnoringBatteryOptimizations(context.packageName),
         notificationsAllowed = BlockedNotifier.isAllowed(context),
+        historyAllowed = canEditCallHistory(context),
     )
 }
 
@@ -151,6 +163,7 @@ fun MainScreen(app: HushlineApp) {
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var allowingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showingLog by rememberSaveable { mutableStateOf(false) }
+    var showingHistory by rememberSaveable { mutableStateOf(false) }
     var testing by rememberSaveable { mutableStateOf(false) }
     var choosingHome by rememberSaveable { mutableStateOf(false) }
     var choosingTrusted by rememberSaveable { mutableStateOf(false) }
@@ -158,10 +171,14 @@ fun MainScreen(app: HushlineApp) {
     var backingUp by rememberSaveable { mutableStateOf(false) }
     var restoring by remember { mutableStateOf<Backup?>(null) }
     val snackbar = remember { SnackbarHostState() }
+    // Kept here so that coming back from another screen returns to the same place.
+    val listState = rememberLazyListState()
     val uiScope = rememberCoroutineScope()
 
     fun offerUndo(message: String, undo: suspend () -> Unit) {
         uiScope.launch {
+            // A new message replaces the old one, so that Undo always belongs to what was just done.
+            snackbar.currentSnackbarData?.dismiss()
             val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) app.scope.launch { undo() }
         }
@@ -189,6 +206,37 @@ fun MainScreen(app: HushlineApp) {
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         health = readHealth(context)
         if (!health.notificationsAllowed) notificationsHeldBack()
+    }
+    val askForHistory = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        health = readHealth(context)
+        if (health.historyAllowed) {
+            app.scope.launch { app.dao.setRemoveFromHistory(true) }
+        } else {
+            uiScope.launch {
+                snackbar.showSnackbar(
+                    "Android did not allow this. Check Call logs in Hushline's permissions.",
+                    duration = SnackbarDuration.Long,
+                )
+            }
+        }
+    }
+    fun setRemoveFromHistory(on: Boolean) {
+        if (on && !health.historyAllowed) {
+            askForHistory.launch(CALL_HISTORY_PERMISSIONS)
+        } else {
+            app.scope.launch { app.dao.setRemoveFromHistory(on) }
+        }
+    }
+    // Catches calls whose history entry appeared only after the screening service had gone.
+    LaunchedEffect(health, settings.removeFromHistorySince) {
+        val since = settings.removeFromHistorySince ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            try {
+                CallHistoryStore.removeRejected(app, since)
+            } catch (e: Exception) {
+                Log.e("Hushline", "Tidying the call history failed", e)
+            }
+        }
     }
     fun setNotify(on: Boolean) {
         app.scope.launch { app.dao.setNotifyBlocked(on) }
@@ -330,7 +378,8 @@ fun MainScreen(app: HushlineApp) {
         )
     }
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { insets ->
+    // Without imePadding, a message and its Undo button would sit behind the keyboard.
+    Scaffold(snackbarHost = { SnackbarHost(snackbar, Modifier.imePadding()) }) { insets ->
         if (showingLog) {
             BlockedCallsScreen(
                 calls = blocked,
@@ -342,7 +391,21 @@ fun MainScreen(app: HushlineApp) {
             )
             return@Scaffold
         }
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(insets), contentPadding = PaddingValues(20.dp)) {
+        if (showingHistory) {
+            CallHistoryScreen(
+                app = app,
+                homeCode = settings.homeCode,
+                insets = insets,
+                say = ::say,
+                offerUndo = ::offerUndo,
+                onBack = {
+                    showingHistory = false
+                    health = readHealth(context)
+                },
+            )
+            return@Scaffold
+        }
+        LazyColumn(Modifier.fillMaxSize().padding(insets), state = listState, contentPadding = PaddingValues(20.dp)) {
             item {
                 Text(
                     "Hushline",
@@ -437,6 +500,17 @@ fun MainScreen(app: HushlineApp) {
             }
             item { LinkRow("Home country", remember(settings.homeCode) { codeLabel(settings.homeCode) }) { choosingHome = true } }
             item { LinkRow("Keep blocked calls", keepLabel(settings.keepDays)) { choosingKeep = true } }
+            item {
+                LinkRow("Edit the phone's call history", "Search, correct, add or delete calls, with undo") { showingHistory = true }
+            }
+            item {
+                SwitchRow(
+                    "Remove blocked calls from the phone's history",
+                    "Rejected calls then show only in Hushline",
+                    settings.removeFromHistorySince != null && health.historyAllowed,
+                    onChange = ::setRemoveFromHistory,
+                )
+            }
             item { LinkRow("Back up and restore", "Save your rules and settings to a file") { backingUp = true } }
             if (Build.VERSION.SDK_INT >= 33) {
                 item {

@@ -15,27 +15,27 @@ Planned enhancements after Version 1 in [PLAN.md](PLAN.md) is built and blocking
 
 ---
 
-## 1. System Call Log Editor (`CallLog.Calls`)
+## 1. Call history editor (`CallLog.Calls`): built in 0.6.0
 
-Full read/write management of Android's cellular call history (Samsung Phone Recents) without root.
+- **Search and filter** by name, number, `+code`, type, date and SIM. **Edit** number, type, date, time, duration and SIM.
+  **Add** a call. **Delete** one call or many.
+- **Undo** for the last 20 changes, newest first. Edits and deletions are saved before they are made. Undoing a delete gives
+  the call a new id, and skips calls that were never deleted. The list can be erased for good.
+- **Remove blocked calls from the phone's history** (a switch, off by default). It removes only calls Hushline rejected
+  after the switch was turned on. They stay in Hushline's own list, cannot be undone, and the switch is not in backups.
 
-### Capabilities
+### Good to know
 
-- **Browse, search, and filter** call log entries by number, prefix, date range, call type, or SIM slot.
-- **Edit any entry:** phone number, date/time, duration, call type (Incoming, Outgoing, Missed, Rejected, Blocked,
-  Voicemail), and SIM/account slot where exposed.
-- **Create / insert** a new call log entry with custom fields.
-- **Delete:** single entry, multi-select, or bulk delete by number, prefix, or date range.
-- **Local snapshot & undo** before edits or bulk deletes.
-
-### Implementation notes
-
-- **Permissions:** `READ_CALL_LOG` and `WRITE_CALL_LOG` requested at runtime only when entering the editor. Because the
-  app is sideloaded via `adb` rather than distributed on the Play Store, Google Play's call-log policy does not apply.
-- **Preserve Samsung vendor fields:** Update only the targeted standard `CallLog.Calls` columns (`NUMBER`, `DATE`,
-  `DURATION`, `TYPE`, etc.) so Samsung-specific VoLTE or call-recording metadata remains untouched.
-- **Scope:** Covers standard cellular/SIM calls only; does not cover call logs inside WhatsApp, Telegram, or other VoIP
-  apps.
+- An edit writes only the columns that changed, so Samsung's own columns stay as they are. A changed number also clears
+  the remembered name; a changed type clears the blocking details.
+- If the phone refuses some of its own columns when a deleted call is put back, only the standard ones are restored.
+- Only this phone's history changes. The network's records and the bill do not, and neither does history already copied
+  to another device or account.
+- WhatsApp, Telegram and other internet calls are not covered.
+- The Phone app may rewrite remembered names by itself when contacts change.
+- Rotating the phone closes an open edit without saving it.
+- Voicemail entries are not offered as a type.
+- Blocking works the same with the permission refused, granted or taken away, and contacts still ring (emulator).
 
 ### Phone tests (Galaxy S25 Ultra)
 

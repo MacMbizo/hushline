@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Deliberately no INTERNET, READ_CONTACTS or READ_CALL_LOG. Without READ_CONTACTS, Android never
+<!-- Deliberately no INTERNET or READ_CONTACTS. Without READ_CONTACTS, Android never
      sends calls from saved contacts to the screening service, so contacts always get through. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Only asked for when the owner turns on notifications for blocked calls. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Only asked for when the owner opens the call history editor or has blocked calls removed from the history. -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
 
     <application
         android:name=".HushlineApp"

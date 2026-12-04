@@ -7,11 +7,13 @@ import com.macdonald.hushline.HushlineApp
 import com.macdonald.hushline.core.CallDecider
 import com.macdonald.hushline.core.Decision
 import com.macdonald.hushline.data.BlockedCallEntity
+import com.macdonald.hushline.data.CallHistoryStore
 import com.macdonald.hushline.data.pruneBlocked
 import com.macdonald.hushline.data.screeningConfig
 import com.macdonald.hushline.data.toAppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -78,6 +80,20 @@ class HushlineScreeningService : CallScreeningService() {
             } catch (e: Exception) {
                 Log.e(TAG, "Call was blocked but tidying up or notifying failed", e)
             }
+            if (!block.silence) removeFromHistory(app)
+        }
+    }
+
+    /** Android adds the rejected call to its history a moment after this service has answered, so look more than once. */
+    private suspend fun removeFromHistory(app: HushlineApp) {
+        try {
+            val since = app.dao.settings().toAppSettings().removeFromHistorySince ?: return
+            repeat(HISTORY_TRIES) {
+                delay(HISTORY_WAIT_MILLIS)
+                if (CallHistoryStore.removeRejected(app, since) > 0) return
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Call was blocked but could not be removed from the history", e)
         }
     }
 
@@ -94,6 +110,8 @@ class HushlineScreeningService : CallScreeningService() {
 
     private companion object {
         const val TAG = "Hushline"
+        const val HISTORY_TRIES = 5
+        const val HISTORY_WAIT_MILLIS = 1_500L
 
         /** Android gives up after 5 seconds. */
         const val DECISION_TIMEOUT_MILLIS = 3_500L

@@ -45,7 +45,7 @@ import java.util.Date
 fun showNumber(number: String): String = PhoneNumberUtils.formatNumber(number, "ZZ") ?: number
 
 /** The time for today's calls, then "Yesterday", then the weekday, then the date. */
-private fun shortWhen(context: Context, atMillis: Long): String {
+fun shortWhen(context: Context, atMillis: Long): String {
     val day = Instant.ofEpochMilli(atMillis).atZone(ZoneId.systemDefault()).toLocalDate()
     return when (ChronoUnit.DAYS.between(day, LocalDate.now())) {
         0L -> android.text.format.DateFormat.getTimeFormat(context).format(Date(atMillis))
