@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -46,11 +47,12 @@ fun RuleEditor(
     otherPrefixes: List<String>,
     homeCode: String,
     onDismiss: () -> Unit,
-    onSave: (prefix: String, note: String) -> Unit,
+    onSave: (prefix: String, note: String, silence: Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
     var prefix by rememberSaveable { mutableStateOf(rule?.prefix.orEmpty()) }
     var note by rememberSaveable { mutableStateOf(rule?.label.orEmpty()) }
+    var silence by rememberSaveable { mutableStateOf(rule?.silence ?: false) }
     var picking by rememberSaveable { mutableStateOf(false) }
     val input = remember(prefix, otherPrefixes, homeCode) { RuleInput.check(prefix, otherPrefixes, homeCode) }
 
@@ -89,12 +91,16 @@ fun RuleEditor(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
+                Column(Modifier.selectableGroup()) {
+                    ChoiceRow("Reject", "Cuts the caller off", !silence) { silence = false }
+                    ChoiceRow("Silence", "Shows on screen without ringing, then as a missed call", silence) { silence = true }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = input is RuleInput.Valid,
-                onClick = { if (input is RuleInput.Valid) onSave(input.prefix, note.trim()) },
+                onClick = { if (input is RuleInput.Valid) onSave(input.prefix, note.trim(), silence) },
             ) { Text("Save") }
         },
         dismissButton = {

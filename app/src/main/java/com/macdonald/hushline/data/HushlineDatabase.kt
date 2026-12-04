@@ -2,6 +2,7 @@ package com.macdonald.hushline.data
 
 import android.content.Context
 import androidx.room.AutoMigration
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -13,6 +14,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -28,6 +30,8 @@ data class RuleEntity(
     /** The owner's own optional note. The country name is worked out from the prefix. */
     val label: String,
     val enabled: Boolean,
+    /** Keep the phone quiet instead of rejecting the call. */
+    @ColumnInfo(defaultValue = "0") val silence: Boolean = false,
 )
 
 @Entity(tableName = "blocked_calls")
@@ -39,6 +43,7 @@ data class BlockedCallEntity(
     val rulePrefix: String?,
     val ruleLabel: String?,
     val atMillis: Long,
+    @ColumnInfo(defaultValue = "0") val silenced: Boolean = false,
 )
 
 /** A number that gets through even when a rule matches it. */
@@ -80,6 +85,29 @@ interface HushlineDao {
     @Query("DELETE FROM blocked_calls")
     suspend fun clearBlocked()
 
+    @Query("DELETE FROM blocked_calls WHERE atMillis < :millis")
+    suspend fun deleteBlockedBefore(millis: Long)
+
+    @Query("SELECT * FROM rules ORDER BY prefix")
+    suspend fun rules(): List<RuleEntity>
+
+    @Query("SELECT * FROM allowed_numbers ORDER BY number")
+    suspend fun allowed(): List<AllowedNumberEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun replaceRules(rules: List<RuleEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun replaceAllowed(entries: List<AllowedNumberEntity>)
+
+    /** Adds to what is already here. Where both have the same prefix or number, the backup wins. All or nothing. */
+    @Transaction
+    suspend fun restore(backup: Backup) {
+        replaceRules(backup.rules)
+        replaceAllowed(backup.allowed)
+        backup.settings.forEach { putSetting(it) }
+    }
+
     @Query("SELECT number FROM allowed_numbers")
     suspend fun allowedNumbers(): List<String>
 
@@ -109,6 +137,8 @@ private const val PAUSED_UNTIL = "paused_until"
 private const val BLOCK_FOREIGN = "block_foreign"
 private const val HOME_CODE = "home_code"
 private const val NOTIFY_BLOCKED = "notify_blocked"
+private const val TRUSTED_CODES = "trusted_codes"
+private const val KEEP_DAYS = "keep_days"
 
 /** Every setting that has never been saved has its default here. */
 data class AppSettings(
@@ -117,7 +147,23 @@ data class AppSettings(
     val blockForeign: Boolean = false,
     val homeCode: String = PhoneNumbers.DEFAULT_HOME_CODE,
     val notifyBlocked: Boolean = false,
-)
+    /** Calling codes that "All foreign numbers" lets through. */
+    val trustedCodes: Set<String> = emptySet(),
+    /** How long blocked calls stay listed. Null keeps them until they are cleared. */
+    val keepDays: Int? = null,
+) {
+    /** Blocked calls older than this are deleted, or null to keep them all. */
+    fun oldestKept(nowMillis: Long): Long? = keepDays?.let { nowMillis - it * 86_400_000L }
+
+    /** Everything except the pause, which belongs to the moment and not to a backup. */
+    fun toBackupEntities(): List<SettingEntity> = listOf(
+        SettingEntity(BLOCK_FOREIGN, blockForeign.toString()),
+        SettingEntity(HOME_CODE, homeCode),
+        SettingEntity(NOTIFY_BLOCKED, notifyBlocked.toString()),
+        SettingEntity(TRUSTED_CODES, trustedCodes.joinToString(",")),
+        SettingEntity(KEEP_DAYS, keepDays?.toString().orEmpty()),
+    )
+}
 
 fun List<SettingEntity>.toAppSettings(): AppSettings {
     val saved = associate { it.name to it.value }
@@ -127,6 +173,8 @@ fun List<SettingEntity>.toAppSettings(): AppSettings {
         blockForeign = saved[BLOCK_FOREIGN]?.toBooleanStrictOrNull() ?: default.blockForeign,
         homeCode = saved[HOME_CODE] ?: default.homeCode,
         notifyBlocked = saved[NOTIFY_BLOCKED]?.toBooleanStrictOrNull() ?: default.notifyBlocked,
+        trustedCodes = saved[TRUSTED_CODES].orEmpty().split(',').filter { it.isNotEmpty() }.toSet(),
+        keepDays = saved[KEEP_DAYS]?.toIntOrNull()?.takeIf { it > 0 },
     )
 }
 
@@ -134,22 +182,34 @@ suspend fun HushlineDao.pauseUntil(millis: Long) = putSetting(SettingEntity(PAUS
 suspend fun HushlineDao.setBlockForeign(on: Boolean) = putSetting(SettingEntity(BLOCK_FOREIGN, on.toString()))
 suspend fun HushlineDao.setHomeCode(code: String) = putSetting(SettingEntity(HOME_CODE, code))
 suspend fun HushlineDao.setNotifyBlocked(on: Boolean) = putSetting(SettingEntity(NOTIFY_BLOCKED, on.toString()))
+suspend fun HushlineDao.setTrustedCodes(codes: Set<String>) =
+    putSetting(SettingEntity(TRUSTED_CODES, codes.sorted().joinToString(",")))
+
+suspend fun HushlineDao.setKeepDays(days: Int?) {
+    putSetting(SettingEntity(KEEP_DAYS, days?.toString().orEmpty()))
+    pruneBlocked(settings().toAppSettings())
+}
+
+suspend fun HushlineDao.pruneBlocked(settings: AppSettings) {
+    settings.oldestKept(System.currentTimeMillis())?.let { deleteBlockedBefore(it) }
+}
 
 suspend fun HushlineDao.screeningConfig(): ScreeningConfig {
     val settings = settings().toAppSettings()
     return ScreeningConfig(
-        rules = enabledRules().map { PrefixRule(it.prefix, it.label, it.enabled) },
+        rules = enabledRules().map { PrefixRule(it.prefix, it.label, it.enabled, it.silence) },
         alwaysAllow = allowedNumbers().toSet(),
         pausedUntilMillis = settings.pausedUntilMillis,
         blockForeign = settings.blockForeign,
         homeCode = settings.homeCode,
+        trustedCodes = settings.trustedCodes,
     )
 }
 
 @Database(
     entities = [RuleEntity::class, BlockedCallEntity::class, AllowedNumberEntity::class, SettingEntity::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 abstract class HushlineDatabase : RoomDatabase() {
     abstract fun dao(): HushlineDao

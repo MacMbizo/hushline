@@ -73,7 +73,11 @@ fun BlockedCallRow(call: BlockedCallEntity, alwaysAllowed: Boolean, onAllow: () 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(showNumber(call.number), fontWeight = FontWeight.Medium)
-                Text(country ?: "Unknown country", color = muted, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    (country ?: "Unknown country") + if (call.silenced) " · silenced" else "",
+                    color = muted,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
             Text(shortWhen(context, call.atMillis), color = muted, style = MaterialTheme.typography.bodyMedium)
         }
@@ -83,7 +87,11 @@ fun BlockedCallRow(call: BlockedCallEntity, alwaysAllowed: Boolean, onAllow: () 
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(time, style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    if (rule.isNotEmpty()) "Blocked by $rule" else "Blocked as a foreign number",
+                    when {
+                        call.silenced -> "Silenced by $rule"
+                        rule.isNotEmpty() -> "Blocked by $rule"
+                        else -> "Blocked as a foreign number"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text("Sent by the network as ${call.rawHandle}", style = MaterialTheme.typography.bodyMedium)

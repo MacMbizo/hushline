@@ -85,17 +85,20 @@ Session** flow.
 
 ---
 
-## 3. Other Version 2 candidates (blocking & UX upgrades)
+## 3. Blocking extras
 
-- **Trusted countries / prefixes allow-list:** Pair with "Block all foreign numbers" so specific foreign codes (e.g.,
-  `+27`, `+44`) can still get through without whitelisting every individual caller.
-- **Per-rule action (Reject vs. Silence):** Option to use `setSilenceCall(true)` instead of `setRejectCall(true)`.
-- **Quick Settings pause tile:** Pause for 1 hour or resume directly from the notification shade.
-- **Local JSON export / import:** Backup and restore rules and always-allow lists via Android's system file picker
-  (Storage Access Framework — zero extra permissions).
-- **Blocked log auto-prune:** Keep only the last N entries or N days so cold starts stay fast.
-- **STIR/SHAKEN verification logging:** Record `getCallerNumberVerificationStatus()` in the log (no extra permission) to
-  see whether the carrier supplies verification data.
+### Built in 0.5.0
+
+- **Countries to let through** when "All foreign numbers" is on. A blocked prefix still beats them.
+- **Reject or silence**, per prefix. A silenced call shows on screen and leaves a missed call. The most specific prefix decides.
+- **Quick settings button** that pauses for 1 hour or resumes.
+- **Backup and restore** through Android's file picker, as readable JSON. It leaves out the blocked-call list and any pause.
+  Restoring adds to the lists and replaces the settings. Every entry is checked as strictly as in the editors.
+- **Automatic tidying** of the blocked-call list after 30 days, 90 days or 1 year. Off by default.
+
+### Not planned
+
+- **Recording the carrier's caller verification (STIR/SHAKEN):** possible, but it would not change what gets blocked.
 
 ### Ruled out (checked 2026-12-04 in the Android 37 source)
 

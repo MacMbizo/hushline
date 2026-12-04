@@ -7,6 +7,7 @@ import com.macdonald.hushline.HushlineApp
 import com.macdonald.hushline.core.CallDecider
 import com.macdonald.hushline.core.Decision
 import com.macdonald.hushline.data.BlockedCallEntity
+import com.macdonald.hushline.data.pruneBlocked
 import com.macdonald.hushline.data.screeningConfig
 import com.macdonald.hushline.data.toAppSettings
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +37,12 @@ class HushlineScreeningService : CallScreeningService() {
             }
             val block = decision as? Decision.Block
             try {
-                respondToCall(details, if (block != null) reject() else allow())
+                val response = when {
+                    block == null -> allow()
+                    block.silence -> silence()
+                    else -> reject()
+                }
+                respondToCall(details, response)
             } catch (e: Exception) {
                 Log.e(TAG, "Could not answer Android", e)
                 return@launch
@@ -55,6 +61,7 @@ class HushlineScreeningService : CallScreeningService() {
                         rulePrefix = block.rule?.prefix,
                         ruleLabel = block.rule?.label,
                         atMillis = System.currentTimeMillis(),
+                        silenced = block.silence,
                     ),
                 )
             } catch (e: Exception) {
@@ -62,16 +69,21 @@ class HushlineScreeningService : CallScreeningService() {
                 0L
             }
             try {
-                if (app.dao.settings().toAppSettings().notifyBlocked && BlockedNotifier.isAllowed(app)) {
+                val settings = app.dao.settings().toAppSettings()
+                app.dao.pruneBlocked(settings)
+                // The phone already shows its own missed-call notice for a silenced call.
+                if (settings.notifyBlocked && !block.silence && BlockedNotifier.isAllowed(app)) {
                     BlockedNotifier.show(app, id.toInt(), block.number)
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Call was blocked but the notification failed", e)
+                Log.e(TAG, "Call was blocked but tidying up or notifying failed", e)
             }
         }
     }
 
     private fun allow() = CallResponse.Builder().build()
+
+    private fun silence() = CallResponse.Builder().setSilenceCall(true).build()
 
     private fun reject() = CallResponse.Builder()
         .setDisallowCall(true)

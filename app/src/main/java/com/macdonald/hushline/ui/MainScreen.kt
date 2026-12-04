@@ -3,16 +3,20 @@ package com.macdonald.hushline.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.StatusBarManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -67,19 +69,28 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.macdonald.hushline.HushlineApp
+import com.macdonald.hushline.R
 import com.macdonald.hushline.core.Countries
 import com.macdonald.hushline.core.PauseLength
 import com.macdonald.hushline.core.timeLeft
 import com.macdonald.hushline.data.AllowedNumberEntity
 import com.macdonald.hushline.data.AppSettings
+import com.macdonald.hushline.data.Backup
+import com.macdonald.hushline.data.BackupException
 import com.macdonald.hushline.data.RuleEntity
 import com.macdonald.hushline.data.pauseUntil
+import com.macdonald.hushline.data.pruneBlocked
 import com.macdonald.hushline.data.screeningConfig
 import com.macdonald.hushline.data.setBlockForeign
 import com.macdonald.hushline.data.setHomeCode
+import com.macdonald.hushline.data.setKeepDays
 import com.macdonald.hushline.data.setNotifyBlocked
+import com.macdonald.hushline.data.setTrustedCodes
 import com.macdonald.hushline.data.toAppSettings
 import com.macdonald.hushline.screening.BlockedNotifier
+import com.macdonald.hushline.screening.PauseTileService
+import com.macdonald.hushline.screening.holdsScreeningRole
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
@@ -100,12 +111,22 @@ private fun readHealth(context: Context): Health {
     val roles = context.getSystemService(RoleManager::class.java)
     return Health(
         roleAvailable = roles.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING),
-        roleHeld = roles.isRoleHeld(RoleManager.ROLE_CALL_SCREENING),
+        roleHeld = holdsScreeningRole(context),
         backgroundRestricted = context.getSystemService(ActivityManager::class.java).isBackgroundRestricted,
         batteryUnrestricted = context.getSystemService(PowerManager::class.java)
             .isIgnoringBatteryOptimizations(context.packageName),
         notificationsAllowed = BlockedNotifier.isAllowed(context),
     )
+}
+
+@RequiresApi(33)
+private fun requestPauseTile(context: Context, onAlreadyAdded: () -> Unit) {
+    context.getSystemService(StatusBarManager::class.java).requestAddTileService(
+        ComponentName(context, PauseTileService::class.java),
+        context.getString(R.string.app_name),
+        Icon.createWithResource(context, R.drawable.ic_notification),
+        context.mainExecutor,
+    ) { result -> if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) onAlreadyAdded() }
 }
 
 @SuppressLint("BatteryLife")
@@ -132,6 +153,10 @@ fun MainScreen(app: HushlineApp) {
     var showingLog by rememberSaveable { mutableStateOf(false) }
     var testing by rememberSaveable { mutableStateOf(false) }
     var choosingHome by rememberSaveable { mutableStateOf(false) }
+    var choosingTrusted by rememberSaveable { mutableStateOf(false) }
+    var choosingKeep by rememberSaveable { mutableStateOf(false) }
+    var backingUp by rememberSaveable { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf<Backup?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
 
@@ -174,6 +199,70 @@ fun MainScreen(app: HushlineApp) {
         }
     }
 
+    fun say(message: String) {
+        uiScope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) }
+    }
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) uiScope.launch { say(writeBackup(app, uri)) }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            uiScope.launch {
+                try {
+                    restoring = readBackup(app, uri)
+                } catch (e: BackupException) {
+                    say(e.message.orEmpty())
+                }
+            }
+        }
+    }
+    if (backingUp) {
+        BackupDialog(
+            onSave = {
+                backingUp = false
+                saveBackup.launch("hushline-backup-${LocalDate.now()}.json")
+            },
+            onRestore = {
+                backingUp = false
+                // Some file apps do not know what a .json file is, so any file can be picked and is then checked.
+                openBackup.launch(arrayOf("*/*"))
+            },
+            onDismiss = { backingUp = false },
+        )
+    }
+    restoring?.let { backup ->
+        RestoreDialog(
+            backup,
+            onConfirm = {
+                restoring = null
+                app.scope.launch {
+                    app.dao.restore(backup)
+                    app.dao.pruneBlocked(app.dao.settings().toAppSettings())
+                }
+                say("Backup restored")
+            },
+            onDismiss = { restoring = null },
+        )
+    }
+    if (choosingTrusted) {
+        TrustedCountriesDialog(
+            settings.trustedCodes,
+            settings.homeCode,
+            onChange = { codes -> app.scope.launch { app.dao.setTrustedCodes(codes) } },
+            onDismiss = { choosingTrusted = false },
+        )
+    }
+    if (choosingKeep) {
+        KeepDialog(
+            settings.keepDays,
+            onPick = { days ->
+                choosingKeep = false
+                app.scope.launch { app.dao.setKeepDays(days) }
+            },
+            onDismiss = { choosingKeep = false },
+        )
+    }
+
     if (testing) NumberTester(health.roleHeld, app.dao::screeningConfig) { testing = false }
     if (choosingHome) {
         CountryPicker(
@@ -194,13 +283,13 @@ fun MainScreen(app: HushlineApp) {
             otherPrefixes = rules.filter { it.id != editingId }.map { it.prefix },
             homeCode = settings.homeCode,
             onDismiss = { editingId = null },
-            onSave = { prefix, note ->
+            onSave = { prefix, note, silence ->
                 editingId = null
                 app.scope.launch {
                     if (editing == null) {
-                        app.dao.addRule(RuleEntity(prefix = prefix, label = note, enabled = true))
+                        app.dao.addRule(RuleEntity(prefix = prefix, label = note, enabled = true, silence = silence))
                     } else {
-                        app.dao.updateRule(editing.copy(prefix = prefix, label = note))
+                        app.dao.updateRule(editing.copy(prefix = prefix, label = note, silence = silence))
                     }
                 }
             },
@@ -304,16 +393,24 @@ fun MainScreen(app: HushlineApp) {
                 )
             }
             item {
-                val home = remember(settings.homeCode) { homeLabel(settings.homeCode) }
+                val home = remember(settings.homeCode) { codeLabel(settings.homeCode) }
                 SwitchRow(
                     "All foreign numbers",
                     if (settings.blockForeign) {
-                        "Only $home, saved contacts and always-allowed numbers can call"
+                        "Blocked, except saved contacts and always-allowed numbers"
                     } else {
                         "Block every number from outside $home"
                     },
                     settings.blockForeign,
                 ) { on -> app.scope.launch { app.dao.setBlockForeign(on) } }
+            }
+            if (settings.blockForeign) {
+                item {
+                    val trusted = remember(settings.trustedCodes) {
+                        settings.trustedCodes.sorted().joinToString { codeLabel(it) }
+                    }
+                    LinkRow("Countries to let through", trusted.ifEmpty { "None" }) { choosingTrusted = true }
+                }
             }
             item { SectionHeader("Blocked calls", "See all".takeIf { blocked.isNotEmpty() }) { showingLog = true } }
             if (blocked.isEmpty()) {
@@ -333,12 +430,21 @@ fun MainScreen(app: HushlineApp) {
                 val heldBack = settings.notifyBlocked && !health.notificationsAllowed
                 SwitchRow(
                     "Notify me about blocked calls",
-                    if (heldBack) "Not allowed in Android's settings" else "A silent notification for each one",
+                    if (heldBack) "Not allowed in Android's settings" else "A silent notification for each rejected call",
                     settings.notifyBlocked && !heldBack,
                     onChange = ::setNotify,
                 )
             }
-            item { LinkRow("Home country", remember(settings.homeCode) { homeLabel(settings.homeCode) }) { choosingHome = true } }
+            item { LinkRow("Home country", remember(settings.homeCode) { codeLabel(settings.homeCode) }) { choosingHome = true } }
+            item { LinkRow("Keep blocked calls", keepLabel(settings.keepDays)) { choosingKeep = true } }
+            item { LinkRow("Back up and restore", "Save your rules and settings to a file") { backingUp = true } }
+            if (Build.VERSION.SDK_INT >= 33) {
+                item {
+                    LinkRow("Add a Pause button to quick settings", "Swipe down and tap it to pause for 1 hour") {
+                        requestPauseTile(context) { say("The Hushline button is already in your quick settings") }
+                    }
+                }
+            }
         }
     }
 }
@@ -363,32 +469,6 @@ private fun SectionHeader(title: String, action: String?, onAction: () -> Unit) 
                 contentPadding = PaddingValues(start = 24.dp, top = 8.dp, bottom = 8.dp),
             ) { Text(action) }
         }
-    }
-}
-
-private fun homeLabel(code: String) = listOfNotNull(Countries.nameFor(code), "($code)").joinToString(" ")
-
-@Composable
-private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TitleAndDetail(title, detail, Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null)
-    }
-}
-
-@Composable
-private fun LinkRow(title: String, detail: String, onClick: () -> Unit) =
-    TitleAndDetail(title, detail, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp))
-
-@Composable
-private fun TitleAndDetail(title: String, detail: String, modifier: Modifier) {
-    Column(modifier) {
-        Text(title, fontWeight = FontWeight.SemiBold)
-        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -521,7 +601,7 @@ private fun RuleRow(rule: RuleEntity, onEdit: () -> Unit, onToggle: (Boolean) ->
         ) {
             Text(rule.prefix, fontWeight = FontWeight.SemiBold)
             Text(
-                listOfNotNull(country, rule.label.ifBlank { null }).joinToString(" · "),
+                listOfNotNull(country, "silenced".takeIf { rule.silence }, rule.label.ifBlank { null }).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )

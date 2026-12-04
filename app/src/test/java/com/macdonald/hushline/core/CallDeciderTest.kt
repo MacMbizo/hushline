@@ -102,6 +102,20 @@ class CallDeciderTest {
         assertBlocked("+263771234567", southAfrica)
     }
 
+    @Test fun `trusted countries pass the foreign switch but not a rule`() {
+        val config = ScreeningConfig(listOf(PrefixRule("+2782")), blockForeign = true, trustedCodes = setOf("+27", "+1"))
+        assertAllowed(AllowReason.NO_MATCH, "+27111234567", config)
+        assertBlocked("+27821234567", config)
+        assertBlocked("+447700900123", config)
+        assertBlocked("+18765551234", config)
+    }
+
+    @Test fun `the most specific rule decides between reject and silence`() {
+        val config = ScreeningConfig(listOf(PrefixRule("+213"), PrefixRule("+21355", silence = true)))
+        assertTrue((decide("+213551234567", config) as Decision.Block).silence)
+        assertTrue(!(decide("+213661234567", config) as Decision.Block).silence)
+    }
+
     @Test fun `always allow beats the foreign switch`() {
         val config = ScreeningConfig(emptyList(), setOf("+447700900123"), blockForeign = true)
         assertAllowed(AllowReason.ALWAYS_ALLOWED, "+447700900123", config)

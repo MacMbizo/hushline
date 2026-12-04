@@ -2,8 +2,9 @@
 
 An Android app that turns away calls by country code or number prefix, before the phone rings.
 
-**Status (2026-12-04):** 0.4.0 has all nine items below, tested on the emulator. The owner's phone has had Hushline since
-0.3.0, with screening on and battery use Unrestricted. The phone tests are still to do.
+**Status (2026-12-04):** version 1 (all nine items below) was finished in 0.4.0, and 0.5.0 adds the blocking extras from
+[POST_MVP.md](POST_MVP.md). Both are tested on the emulator. The owner's phone has had Hushline since 0.3.0, with screening
+on and battery use Unrestricted. The phone tests wait until the owner can borrow a second phone.
 The project was first called Doorkeeper, and its folder still is.
 
 ## The problem
@@ -59,7 +60,7 @@ Android starts the service when a call arrives, so there is no permanent backgro
 
 - **If anything goes wrong, let the call through.** An error must never block a genuine call.
 - **Decision order:** outgoing call -> allow; paused -> allow; always-allow number -> allow; prefix rule -> block;
-  foreign-numbers switch -> block if not the home country; otherwise allow.
+  foreign-numbers switch -> block if neither the home country nor a trusted one; otherwise allow.
 - **Normalise numbers before matching.** `+213...` and `00213...` are the same. Strip spaces, dashes and brackets.
   A single leading zero is a national number and takes the home code: `077...` is `+26377...`, and `0213...` is
   `+263213...`. Do **not** treat bare `213...` or `0213...` as Algeria, because they could be local numbers. Change this
@@ -120,6 +121,8 @@ Light and dark themes. The owner chose the "Prefix" icon and the "Status first" 
   0.3 s, but just after a restart Android took up to 3.6 s before it even reached Hushline. One +213 call did ring in those
   first minutes, without Android ever starting Hushline. It did not happen again in 26 further calls, so the cause is
   likely but not proven. Nothing in the app can change it.
+- After raising the Room version, run `./gradlew testDebugUnitTest` before any release task. Building both at once makes
+  them write the new schema file at the same time, and the build fails.
 - "Foreign" compares whole calling codes, so +1 876 (Jamaica) is foreign to a +1 home. Numbers sent without + or 00 are
   never treated as foreign.
 - Holding the call-screening role also grants the notification permission, so Android often does not ask.
@@ -130,4 +133,4 @@ Light and dark themes. The owner chose the "Prefix" icon and the "Status first" 
 ## Next steps
 
 1. Run phone tests 3 to 5, then wait for a real +213 call (test 6).
-2. Choose what to build from [POST_MVP.md](POST_MVP.md).
+2. Build the call log editor (0.6.0), then the SMS editor (0.7.0), from [POST_MVP.md](POST_MVP.md).

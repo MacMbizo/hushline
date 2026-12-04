@@ -45,6 +45,8 @@ object Countries {
     fun nameFor(number: String): String? =
         codeFor(number)?.let(byCode::get)?.joinToString(" / ") { it.name }
 
+    fun isCode(code: String): Boolean = code in byCode
+
     /** False for satellite and global networks, which nobody can live in. */
     fun canBeHome(country: Country): Boolean = country !in NETWORKS
 

@@ -21,8 +21,8 @@ android {
         applicationId = "com.macdonald.hushline"
         minSdk = 29
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
 
     val hushlineKey = if (signingFile.exists()) {
@@ -63,4 +63,6 @@ dependencies {
     implementation(libs.coroutines.android)
     ksp(libs.room.compiler)
     testImplementation(libs.junit)
+    // Android has its own copy at run time, but unit tests need a real one.
+    testImplementation(libs.json)
 }

@@ -70,9 +70,9 @@ private fun Result(result: NumberTest, screeningOn: Boolean, paused: Boolean) {
         NumberTest.Empty -> Text("Type or paste a number to see what would happen if it called you.")
         NumberTest.NotANumber -> Text("This is not a phone number")
         is NumberTest.Blocked -> {
-            Verdict("Blocked")
-            ReadAs(result.number)
             val rule = result.rule
+            Verdict(if (rule?.silence == true) "Silenced" else "Blocked")
+            ReadAs(result.number)
             val note = rule?.label?.ifBlank { null }?.let { " ($it)" }.orEmpty()
             Text(if (rule != null) "Matches ${rule.prefix}$note" else "Foreign numbers are blocked")
             Text("It would still ring if it is a saved contact.")
