@@ -70,6 +70,7 @@ import com.macdonald.hushline.core.PhoneNumbers
 import com.macdonald.hushline.core.durationLabel
 import com.macdonald.hushline.data.CALL_HISTORY_PERMISSIONS
 import com.macdonald.hushline.data.CallHistoryStore
+import com.macdonald.hushline.data.ChangeSource
 import com.macdonald.hushline.data.canEditCallHistory
 import com.macdonald.hushline.data.changesTo
 import java.time.LocalDate
@@ -88,7 +89,7 @@ fun accountLabel(account: CallAccount): String {
     return if (slot >= 0) "SIM ${slot + 1}" else "Earlier SIM (${account.id.takeLast(4)})"
 }
 
-private fun startOf(day: LocalDate): Long = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+internal fun startOf(day: LocalDate): Long = day.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 @Composable
 fun CallHistoryScreen(
@@ -140,7 +141,7 @@ private fun AccessNeeded(insets: PaddingValues, onChange: () -> Unit, onBack: ()
 }
 
 @Composable
-private fun ScreenTitle(title: String, actions: @Composable () -> Unit) {
+internal fun ScreenTitle(title: String, actions: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             title,
@@ -164,7 +165,7 @@ private fun CallHistory(
     val context = LocalContext.current
     val uiScope = rememberCoroutineScope()
     val store = remember { CallHistoryStore(app, app.dao) }
-    val changes by remember { app.dao.observeChanges() }.collectAsStateWithLifecycle(emptyList())
+    val changes by remember { app.dao.observeChanges(ChangeSource.CALLS) }.collectAsStateWithLifecycle(emptyList())
 
     // Null until the first load is done.
     var calls by remember { mutableStateOf<List<HistoryCall>?>(null) }
@@ -269,7 +270,7 @@ private fun CallHistory(
     }
     /** Call this inside [change], where the newest change is the one just made. */
     suspend fun offerUndoOfThis(message: String) {
-        val made = app.dao.lastChange()?.id
+        val made = app.dao.lastChange(ChangeSource.CALLS)?.id
         uiScope.launch { offerUndo(message) { undo(made) } }
     }
     fun delete(ids: Set<Long>) = change {
@@ -311,9 +312,10 @@ private fun CallHistory(
     if (showingChanges) {
         ChangesDialog(
             changes,
+            "call",
             busy,
             onUndo = { change { undo() } },
-            onForget = { app.scope.launch { app.dao.forgetAllChanges() } },
+            onForget = { app.scope.launch { app.dao.forgetAllChanges(ChangeSource.CALLS) } },
             onDismiss = { showingChanges = false },
         )
     }
@@ -427,11 +429,11 @@ private fun CallHistory(
     }
 }
 
-private enum class Period(val label: String) {
+internal enum class Period(val label: String) {
     ANY("Any date"), TODAY("Today"), WEEK("Last 7 days"), MONTH("Last 30 days"), DAYS("Choose dates")
 }
 
-private fun daysLabel(first: Long?, last: Long?): String {
+internal fun daysLabel(first: Long?, last: Long?): String {
     val format = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
     val from = first?.let { LocalDate.ofEpochDay(it).format(format) }
     val to = last?.let { LocalDate.ofEpochDay(it).format(format) }
@@ -439,7 +441,7 @@ private fun daysLabel(first: Long?, last: Long?): String {
 }
 
 @Composable
-private fun <T> MenuChip(label: String, active: Boolean, options: List<T>, name: (T) -> String, onPick: (T) -> Unit) {
+internal fun <T> MenuChip(label: String, active: Boolean, options: List<T>, name: (T) -> String, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(selected = active, onClick = { open = true }, label = { Text(label) })

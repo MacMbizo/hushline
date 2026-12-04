@@ -100,11 +100,11 @@ interface HushlineDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun replaceAllowed(entries: List<AllowedNumberEntity>)
 
-    @Query("SELECT * FROM history_changes ORDER BY id DESC")
-    fun observeChanges(): Flow<List<HistoryChangeEntity>>
+    @Query("SELECT * FROM history_changes WHERE source = :source ORDER BY id DESC")
+    fun observeChanges(source: ChangeSource): Flow<List<HistoryChangeEntity>>
 
-    @Query("SELECT * FROM history_changes ORDER BY id DESC LIMIT 1")
-    suspend fun lastChange(): HistoryChangeEntity?
+    @Query("SELECT * FROM history_changes WHERE source = :source ORDER BY id DESC LIMIT 1")
+    suspend fun lastChange(source: ChangeSource): HistoryChangeEntity?
 
     @Query("SELECT * FROM history_changed_rows WHERE changeId = :changeId ORDER BY id")
     suspend fun changedRows(changeId: Long): List<HistoryChangedRowEntity>
@@ -118,11 +118,14 @@ interface HushlineDao {
     @Query("DELETE FROM history_changes WHERE id = :id")
     suspend fun deleteChange(id: Long)
 
-    @Query("DELETE FROM history_changes")
-    suspend fun deleteAllChanges()
+    @Query("DELETE FROM history_changes WHERE source = :source")
+    suspend fun deleteAllChanges(source: ChangeSource)
 
-    @Query("DELETE FROM history_changes WHERE id NOT IN (SELECT id FROM history_changes ORDER BY id DESC LIMIT :keep)")
-    suspend fun deleteOldChanges(keep: Int)
+    @Query(
+        "DELETE FROM history_changes WHERE source = :source AND id NOT IN " +
+            "(SELECT id FROM history_changes WHERE source = :source ORDER BY id DESC LIMIT :keep)",
+    )
+    suspend fun deleteOldChanges(source: ChangeSource, keep: Int)
 
     @Query("DELETE FROM history_changed_rows WHERE changeId NOT IN (SELECT id FROM history_changes)")
     suspend fun deleteOrphanedRows()
@@ -130,18 +133,25 @@ interface HushlineDao {
     @Query("DELETE FROM history_changed_rows WHERE id = :id")
     suspend fun deleteChangedRow(id: Long)
 
-    @Query("UPDATE history_changed_rows SET rowId = :newRowId WHERE rowId = :oldRowId")
-    suspend fun renumberChangedRows(oldRowId: Long, newRowId: Long)
+    /** Only within the same source: a call and a text can have the same id. */
+    @Query(
+        "UPDATE history_changed_rows SET rowId = :newRowId WHERE rowId = :oldRowId AND changeId IN " +
+            "(SELECT id FROM history_changes WHERE source = (SELECT source FROM history_changes WHERE id = :changeId))",
+    )
+    suspend fun renumberChangedRows(changeId: Long, oldRowId: Long, newRowId: Long)
 
     /** Returns the id of the change. Only the newest [MAX_CHANGES] are kept. */
     @Transaction
     suspend fun recordChange(change: HistoryChangeEntity, rows: List<Pair<Long, HistoryRow>>): Long {
         val id = insertChange(change)
         insertChangedRows(rows.map { (rowId, row) -> HistoryChangedRowEntity(changeId = id, rowId = rowId, json = row.toJson()) })
-        deleteOldChanges(MAX_CHANGES)
+        deleteOldChanges(change.source, MAX_CHANGES)
         deleteOrphanedRows()
         return id
     }
+
+    suspend fun addChangedRow(changeId: Long, rowId: Long, row: HistoryRow) =
+        insertChangedRows(listOf(HistoryChangedRowEntity(changeId = changeId, rowId = rowId, json = row.toJson())))
 
     @Transaction
     suspend fun forgetChange(id: Long) {
@@ -150,8 +160,8 @@ interface HushlineDao {
     }
 
     @Transaction
-    suspend fun forgetAllChanges() {
-        deleteAllChanges()
+    suspend fun forgetAllChanges(source: ChangeSource) {
+        deleteAllChanges(source)
         deleteOrphanedRows()
     }
 
@@ -159,7 +169,18 @@ interface HushlineDao {
     @Transaction
     suspend fun rowRestored(saved: HistoryChangedRowEntity, newRowId: Long) {
         deleteChangedRow(saved.id)
-        renumberChangedRows(saved.rowId, newRowId)
+        renumberChangedRows(saved.changeId, saved.rowId, newRowId)
+    }
+
+    /**
+     * Notes that these rows of a change are gone from the phone's store, where their ids may now be given to others.
+     * Every saved mention of them gets a negative id of its own instead, until the row is put back.
+     */
+    @Transaction
+    suspend fun rowsGone(changeId: Long, rowIds: Set<Long>) {
+        for (saved in changedRows(changeId)) {
+            if (saved.rowId in rowIds) renumberChangedRows(changeId, saved.rowId, -saved.id)
+        }
     }
 
     /** Adds to what is already here. Where both have the same prefix or number, the backup wins. All or nothing. */
@@ -282,8 +303,13 @@ suspend fun HushlineDao.screeningConfig(): ScreeningConfig {
         RuleEntity::class, BlockedCallEntity::class, AllowedNumberEntity::class, SettingEntity::class,
         HistoryChangeEntity::class, HistoryChangedRowEntity::class,
     ],
-    version = 4,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    version = 5,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5),
+    ],
 )
 abstract class HushlineDatabase : RoomDatabase() {
     abstract fun dao(): HushlineDao

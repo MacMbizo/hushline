@@ -41,34 +41,40 @@ data class HistoryFilter(
     val untilMillis: Long? = null,
 ) {
     fun apply(calls: List<HistoryCall>, homeCode: String): List<HistoryCall> {
-        val matchesText = textMatcher(homeCode)
+        val matches = senderMatcher(text.trim(), homeCode)
         return calls.filter { call ->
             (kind == null || call.kind == kind) &&
                 (account == null || call.account == account) &&
                 (fromMillis == null || call.atMillis >= fromMillis) &&
                 (untilMillis == null || call.atMillis < untilMillis) &&
-                matchesText(call)
+                matches(call.number, call.name)
         }
     }
+}
 
-    /**
-     * `+213` and `00213` find numbers that start that way, however the network wrote them.
-     * Other digits are found anywhere in the number, and anything else is looked for in the name.
-     */
-    private fun textMatcher(homeCode: String): (HistoryCall) -> Boolean {
-        val query = text.trim()
-        if (query.isEmpty()) return { true }
-        val number = PhoneNumbers.normalize(query, homeCode)
-            ?: return { it.name?.contains(query, ignoreCase = true) == true }
-        if (query.startsWith("+") || query.startsWith("00")) {
-            return { PhoneNumbers.normalize(it.number, homeCode)?.startsWith(number) == true }
+/** True for `+213` and `00213`, which are about where a number starts. */
+fun isCodeQuery(query: String, homeCode: String): Boolean =
+    (query.startsWith("+") || query.startsWith("00")) && PhoneNumbers.normalize(query, homeCode) != null
+
+/**
+ * Compares a number and the name known for it. `+213` and `00213` find numbers that start that way, however the network
+ * wrote them. Other digits are found anywhere in the number, and anything else is looked for in the name.
+ */
+fun senderMatcher(query: String, homeCode: String): (number: String, name: String?) -> Boolean {
+    if (query.isEmpty()) return { _, _ -> true }
+    val number = PhoneNumbers.normalize(query, homeCode)
+        // A text can come from a name instead of a number.
+        ?: return { sender, name ->
+            name?.contains(query, ignoreCase = true) == true || sender.contains(query, ignoreCase = true)
         }
-        val digits = query.filter(Char::isDigit)
-        return { call ->
-            call.number.filter(Char::isDigit).contains(digits) ||
-                (number.startsWith("+") && PhoneNumbers.normalize(call.number, homeCode)?.startsWith(number) == true) ||
-                call.name?.contains(query, ignoreCase = true) == true
-        }
+    if (isCodeQuery(query, homeCode)) {
+        return { sender, _ -> PhoneNumbers.normalize(sender, homeCode)?.startsWith(number) == true }
+    }
+    val digits = query.filter(Char::isDigit)
+    return { sender, name ->
+        sender.filter(Char::isDigit).contains(digits) ||
+            (number.startsWith("+") && PhoneNumbers.normalize(sender, homeCode)?.startsWith(number) == true) ||
+            name?.contains(query, ignoreCase = true) == true
     }
 }
 

@@ -4,9 +4,10 @@ An Android app that turns away calls by country code or number prefix, before th
 
 It uses Android's own call-screening role: no root, no internet access, and no access to contacts.
 It asks for the call history only if you open the call history editor or have blocked calls removed from the history.
+It can read texts only while you edit them, and it can never send one.
 Saved contacts always get through. If anything goes wrong while checking a call, the call is let through.
 
-**Status:** 0.6.0. Version 1, the blocking extras and the call history editor are built, and testing on a real phone is under way.
+**Status:** 0.7.0. Version 1, the blocking extras, the call history editor and the text editor are built, and testing on a real phone is under way.
 
 - Blocks any country code or longer prefix you add. `+213` (Algeria) is there from the start.
 - Can block all foreign numbers, except countries you choose to let through.
@@ -16,6 +17,7 @@ Saved contacts always get through. If anything goes wrong while checking a call,
 - Tests any number against your rules, and saves rules and settings to a backup file.
 - Searches, edits, adds and deletes calls in the phone's own history, with undo for the last 20 changes.
 - Can remove the calls it rejects from the phone's history, so they show only in Hushline.
+- Searches, edits, adds and deletes plain texts (SMS), with undo. Hushline is the phone's messaging app while you do this.
 
 See [PLAN.md](PLAN.md) for how it works and [POST_MVP.md](POST_MVP.md) for what comes next.
 

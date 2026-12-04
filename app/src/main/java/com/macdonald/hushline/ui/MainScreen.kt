@@ -98,6 +98,7 @@ import com.macdonald.hushline.data.toAppSettings
 import com.macdonald.hushline.screening.BlockedNotifier
 import com.macdonald.hushline.screening.PauseTileService
 import com.macdonald.hushline.screening.holdsScreeningRole
+import com.macdonald.hushline.texts.TextSession
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -116,6 +117,8 @@ private data class Health(
     val batteryUnrestricted: Boolean,
     val notificationsAllowed: Boolean,
     val historyAllowed: Boolean,
+    /** True while Hushline has taken over as the messaging app. */
+    val editingTexts: Boolean,
 )
 
 private fun readHealth(context: Context): Health {
@@ -128,6 +131,7 @@ private fun readHealth(context: Context): Health {
             .isIgnoringBatteryOptimizations(context.packageName),
         notificationsAllowed = BlockedNotifier.isAllowed(context),
         historyAllowed = canEditCallHistory(context),
+        editingTexts = TextSession.isActive(context),
     )
 }
 
@@ -147,7 +151,11 @@ fun MainScreen(app: HushlineApp) {
     val context = LocalContext.current
     var health by remember { mutableStateOf(readHealth(context)) }
     // Role and battery settings can change outside the app, so look again every time it comes back.
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { health = readHealth(context) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        health = readHealth(context)
+        TextSession.refresh(context)
+        app.scope.launch { TextSession.checkHandedBack(context) }
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         health = readHealth(context)
     }
@@ -164,6 +172,7 @@ fun MainScreen(app: HushlineApp) {
     var allowingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showingLog by rememberSaveable { mutableStateOf(false) }
     var showingHistory by rememberSaveable { mutableStateOf(false) }
+    var showingTexts by rememberSaveable { mutableStateOf(false) }
     var testing by rememberSaveable { mutableStateOf(false) }
     var choosingHome by rememberSaveable { mutableStateOf(false) }
     var choosingTrusted by rememberSaveable { mutableStateOf(false) }
@@ -405,6 +414,20 @@ fun MainScreen(app: HushlineApp) {
             )
             return@Scaffold
         }
+        if (showingTexts) {
+            TextsScreen(
+                app = app,
+                homeCode = settings.homeCode,
+                insets = insets,
+                say = ::say,
+                offerUndo = ::offerUndo,
+                onBack = {
+                    showingTexts = false
+                    health = readHealth(context)
+                },
+            )
+            return@Scaffold
+        }
         LazyColumn(Modifier.fillMaxSize().padding(insets), state = listState, contentPadding = PaddingValues(20.dp)) {
             item {
                 Text(
@@ -413,6 +436,16 @@ fun MainScreen(app: HushlineApp) {
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+            if (health.editingTexts) {
+                item {
+                    Notice(
+                        "Hushline is your messaging app",
+                        "You cannot send texts until you finish editing.",
+                        MaterialTheme.colorScheme.tertiaryContainer,
+                        MaterialTheme.colorScheme.onTertiaryContainer,
+                    ) { Button(onClick = { showingTexts = true }) { Text("Go to texts") } }
+                }
             }
             item {
                 StatusCard(
@@ -502,6 +535,9 @@ fun MainScreen(app: HushlineApp) {
             item { LinkRow("Keep blocked calls", keepLabel(settings.keepDays)) { choosingKeep = true } }
             item {
                 LinkRow("Edit the phone's call history", "Search, correct, add or delete calls, with undo") { showingHistory = true }
+            }
+            item {
+                LinkRow("Edit the phone's texts", "Search, correct, add or delete texts, with undo") { showingTexts = true }
             }
             item {
                 SwitchRow(

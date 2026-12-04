@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.macdonald.hushline.core.CallAccount
 import com.macdonald.hushline.core.CallEdit
 import com.macdonald.hushline.core.CallKind
@@ -90,6 +92,9 @@ fun CallEditor(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        // Keeps Save above the keyboard.
+        modifier = Modifier.imePadding(),
+        properties = DialogProperties(decorFitsSystemWindows = false),
         title = { Text(if (call == null) "Add a call" else "Edit call") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -163,7 +168,7 @@ private fun DurationField(label: String, value: String, wrong: Boolean, modifier
 }
 
 @Composable
-private fun <T> MenuButton(label: String, options: List<T>, name: (T) -> String, onPick: (T) -> Unit) {
+internal fun <T> MenuButton(label: String, options: List<T>, name: (T) -> String, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth()) { Text(label) }
@@ -181,7 +186,7 @@ private fun <T> MenuButton(label: String, options: List<T>, name: (T) -> String,
 /** The date pickers count in whole days of universal time, whatever the phone's time zone. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayDialog(day: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun DayDialog(day: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
     val state = rememberDatePickerState(initialSelectedDateMillis = day.toEpochDay() * DAY_MILLIS)
     DatePickerDialog(
         onDismissRequest = onDismiss,
@@ -197,7 +202,7 @@ private fun DayDialog(day: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeDialog(time: LocalTime, onDismiss: () -> Unit, onPick: (hour: Int, minute: Int) -> Unit) {
+internal fun TimeDialog(time: LocalTime, onDismiss: () -> Unit, onPick: (hour: Int, minute: Int) -> Unit) {
     val state = rememberTimePickerState(time.hour, time.minute, DateFormat.is24HourFormat(LocalContext.current))
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -235,6 +240,8 @@ fun DaysDialog(first: Long?, last: Long?, onPick: (Long, Long) -> Unit, onDismis
 @Composable
 fun ChangesDialog(
     changes: List<HistoryChangeEntity>,
+    /** "call" or "text" */
+    noun: String,
     busy: Boolean,
     onUndo: () -> Unit,
     onForget: () -> Unit,
@@ -249,16 +256,16 @@ fun ChangesDialog(
                 if (changes.isEmpty()) {
                     Text("None")
                 } else {
-                    Text("The newest is undone first. Deleted calls stay saved in Hushline until they leave this list.")
+                    Text("The newest is undone first. Deleted ${noun}s stay saved in Hushline until they leave this list.")
                 }
                 for (change in changes) {
-                    val calls = if (change.count == 1) "1 call" else "${change.count} calls"
-                    val what = when (change.kind) {
-                        ChangeKind.ADD -> "Added $calls"
-                        ChangeKind.EDIT -> "Changed $calls"
-                        ChangeKind.DELETE -> "Deleted $calls"
+                    val what = if (change.count == 1) "1 $noun" else "${change.count} ${noun}s"
+                    val done = when (change.kind) {
+                        ChangeKind.ADD -> "Added $what"
+                        ChangeKind.EDIT -> "Changed $what"
+                        ChangeKind.DELETE -> "Deleted $what"
                     }
-                    Text("$what, ${shortWhen(context, change.atMillis)}", Modifier.padding(vertical = 4.dp))
+                    Text("$done, ${shortWhen(context, change.atMillis)}", Modifier.padding(vertical = 4.dp))
                 }
                 if (changes.isNotEmpty()) {
                     TextButton(enabled = !busy, onClick = onForget) {

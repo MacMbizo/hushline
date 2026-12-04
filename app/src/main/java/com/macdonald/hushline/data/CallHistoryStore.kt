@@ -2,7 +2,6 @@ package com.macdonald.hushline.data
 
 import android.Manifest
 import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
@@ -92,7 +91,7 @@ class CallHistoryStore(private val context: Context, private val dao: HushlineDa
 
     /** Undoes the newest change, but only if it is [expected] when that is given. Returns what to tell the owner. */
     suspend fun undoLast(expected: Long? = null): String = exclusively {
-        val change = dao.lastChange() ?: return@exclusively "Nothing to undo"
+        val change = dao.lastChange(ChangeSource.CALLS) ?: return@exclusively "Nothing to undo"
         if (expected != null && change.id != expected) {
             return@exclusively "There is a newer change. Undo them in order from “Changes”."
         }
@@ -137,15 +136,6 @@ class CallHistoryStore(private val context: Context, private val dao: HushlineDa
             buildList { while (cursor.moveToNext()) add(cursor.getLong(idColumn) to cursor.toRow()) }
         }.orEmpty()
 
-    private fun Cursor.toRow(): HistoryRow = (0 until columnCount).associate { i ->
-        getColumnName(i) to when (getType(i)) {
-            Cursor.FIELD_TYPE_INTEGER -> getLong(i)
-            Cursor.FIELD_TYPE_FLOAT -> getDouble(i)
-            Cursor.FIELD_TYPE_STRING -> getString(i)
-            else -> null
-        }
-    }
-
     private fun HistoryRow.isSameCallAs(other: HistoryRow): Boolean =
         listOf(Calls.DATE, Calls.NUMBER).all { this[it]?.toString() == other[it]?.toString() }
 
@@ -165,16 +155,6 @@ class CallHistoryStore(private val context: Context, private val dao: HushlineDa
         // Some columns of this phone's maker may be read-only. The caller then tries the standard ones alone.
         Log.w(TAG, "Could not insert ${values.size} columns into the call history: ${e.javaClass.simpleName}")
         null
-    }
-
-    private fun HistoryRow.toContentValues() = ContentValues().also { target ->
-        forEach { (column, value) ->
-            when (value) {
-                null -> target.putNull(column)
-                is Number -> if (value is Double) target.put(column, value) else target.put(column, value.toLong())
-                else -> target.put(column, value.toString())
-            }
-        }
     }
 
     private suspend fun <T> exclusively(block: suspend () -> T): T = withContext(Dispatchers.IO) { LOCK.withLock { block() } }

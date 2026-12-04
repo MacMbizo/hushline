@@ -37,51 +37,51 @@ Planned enhancements after Version 1 in [PLAN.md](PLAN.md) is built and blocking
 - Voicemail entries are not offered as a type.
 - Blocking works the same with the permission refused, granted or taken away, and contacts still ring (emulator).
 
-### Phone tests (Galaxy S25 Ultra)
+### Phone test (Galaxy S25 Ultra)
 
-1. Edit, insert, and delete call log entries across both SIMs and verify changes show cleanly in Samsung Phone Recents.
-2. Verify `CallScreeningService` still lets saved contacts bypass screening untouched while `READ_CALL_LOG` /
-   `WRITE_CALL_LOG` are granted.
+The owner added, edited, deleted and restored a made-up call on 2026-12-04, and it all worked.
 
 ---
 
-## 2. Plain-SMS Log Editor (`Telephony.Sms`)
+## 2. Text editor (`Telephony.Sms`): built in 0.7.0
 
-Since Android 4.4 (including Android 17), only the active Default SMS App (`ROLE_SMS`) can write to Android's SMS/MMS
-database. To avoid accidentally leaving the app as the daily messaging handler, SMS editing uses a guided **Edit
-Session** flow.
+Only the phone's messaging app (`ROLE_SMS`) may change texts, so Hushline takes that role for an editing session.
 
-### Guided Edit Session flow
+- **Search and filter** by words, sender, `+code`, type, date, SIM and conversation. `+code` looks only at the sender.
+- **Edit** sender, words, type, date, time, SIM and read or unread. **Add** a text. **Delete** one text or many.
+- **Undo** for the last 20 changes, newest first, also in a later session.
+- **Start editing** asks Android for the role. **Finish** hands it back in one tap, then a notification says where it went.
+- Texts that arrive during a session are saved and shown, also when Hushline is not running.
+- A reminder notification repeats about every 10 minutes until the session ends.
 
-1. Tap **Start SMS Edit Session** — record the current default SMS app and request `ROLE_SMS` via `RoleManager`.
-2. While `ROLE_SMS` is active, show a persistent in-app banner and ongoing notification reminder.
-3. **Full plain-SMS actions:**
-   - **Browse, search, and filter** threads and messages by number, message text, date, or folder.
-   - **Edit any SMS:** body text, date, sent timestamp, address/number, type/folder (Inbox, Sent, Draft, Outbox, Failed),
-     and read/seen status.
-   - **Create / insert** a new SMS (received or sent) into an existing or new thread with custom text and timestamp.
-   - **Delete:** single message, multi-select, whole thread, or bulk delete by prefix (plus basic MMS deletion where
-     supported).
-   - **Local JSON backup & undo** of touched messages before saving changes.
-4. **Incoming SMS safety net:** If a real SMS arrives during an active edit session, persist it cleanly into
-   `Telephony.Sms.Inbox` so no text is ever lost.
-5. Tap **Finish & Restore Default SMS App** — open Android's Default SMS App chooser to hand `ROLE_SMS` straight back to
-   Google Messages or Samsung Messages.
+### How it works, and why
 
-### Required `ROLE_SMS` components & platform limits
+- **An edit adds a corrected copy and deletes the original.** Google Messages keeps its own copy of every text. It notices
+  texts that come and go, but not changed words, even after a full sync.
+- **Ids are not trusted.** Android gives the id of a deleted text to a later one. Before anything is deleted, its time,
+  sender and words are compared, and a saved text loses its id as soon as it has been deleted.
+- **The parts of a messaging app are switched off outside a session** (`TextSession`), so Android never offers Hushline for
+  sending. Switching them off is also how Finish works: Android then gives the role to the messaging app that came with the
+  phone, about 0.06 s later on the emulator, and stops Hushline. If the owner's app did not come with the phone, Finish
+  opens Android's settings instead. If messaging ends up somewhere else, a notification says so.
+- **There is no `SEND_SMS`**, and nothing is ever put in the outbox, where a messaging app might send it.
+- Ask `RoleManager` whether Hushline holds the role. `getDefaultSmsPackage` gave a wrong answer just after the change.
 
-- **Manifest components:** Android requires a `ROLE_SMS` holder to declare minimal `SMS_DELIVER` receiver,
-  `WAP_PUSH_DELIVER` receiver, `RESPOND_VIA_MESSAGE` service, and `ACTION_SENDTO` activity stubs.
-- **Plain SMS only (no root):** Limit MMS support to viewing/deleting (raw MIME-part editing is fragile).
-- **No RCS or third-party chats:** Cannot edit RCS threads inside Google Messages (and briefly switching `ROLE_SMS` away
-  from Google Messages may cause it to re-verify RCS when restored). Cannot edit WhatsApp, Telegram, or Signal.
+### Good to know
+
+- During a session texts cannot be sent, "decline with a message" does not send, and picture messages are not fetched.
+- Chat messages (RCS) and WhatsApp, Telegram and other apps are not covered. Neither are picture messages.
+- Names come from the call history, if Hushline may read it, because it never reads contacts.
+- Android's question mentions Camera, Contacts and more for every messaging app. Hushline does not declare those.
+- Putting back 1,200 deleted texts took about 100 s on the emulator. If it is interrupted, the rest can still be undone.
+- **On the Android 17 emulator, Google Messages cannot sync any new conversation**, with or without Hushline
+  (`Unrecognized URI: content://mms-sms/threads`). Use the Android 16 emulator, where it works.
 
 ### Phone tests (Galaxy S25 Ultra)
 
-1. Start an SMS Edit Session, edit an existing plain SMS, insert a new SMS, and delete a test message/thread; confirm
-   changes reflect in the messaging app after restoring `ROLE_SMS`.
-2. Send a real SMS to the phone while an edit session is active and confirm it is saved cleanly to `Inbox`.
-3. Restore Google Messages / Samsung Messages and verify normal SMS delivery and RCS recovery.
+1. Add a made-up text, finish, and see it in the messaging app. Then edit it, finish and look again. Then delete it.
+2. Receive a real text during a session, and see it in the messaging app afterwards.
+3. After Finish, check that the right app has messaging again, and that texts and chats can be sent.
 
 ---
 

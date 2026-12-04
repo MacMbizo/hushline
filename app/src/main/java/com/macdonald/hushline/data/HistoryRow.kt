@@ -1,11 +1,13 @@
 package com.macdonald.hushline.data
 
+import android.content.ContentValues
+import android.database.Cursor
 import android.provider.CallLog.Calls
 import com.macdonald.hushline.core.CallEdit
 import com.macdonald.hushline.core.HistoryCall
 import org.json.JSONObject
 
-/** Every column of one call history entry, including ones only the phone's maker knows, so it can be put back as it was. */
+/** Every column of one call or text, including ones only the phone's maker knows, so it can be put back as it was. */
 typealias HistoryRow = Map<String, Any?>
 
 fun HistoryRow.toJson(): String =
@@ -72,5 +74,24 @@ fun CallEdit.toNewRow(): HistoryRow = buildMap {
     if (account != null) {
         put(Calls.PHONE_ACCOUNT_COMPONENT_NAME, account.component)
         put(Calls.PHONE_ACCOUNT_ID, account.id)
+    }
+}
+
+fun Cursor.toRow(): HistoryRow = (0 until columnCount).associate { i ->
+    getColumnName(i) to when (getType(i)) {
+        Cursor.FIELD_TYPE_INTEGER -> getLong(i)
+        Cursor.FIELD_TYPE_FLOAT -> getDouble(i)
+        Cursor.FIELD_TYPE_STRING -> getString(i)
+        else -> null
+    }
+}
+
+fun HistoryRow.toContentValues() = ContentValues().also { target ->
+    forEach { (column, value) ->
+        when (value) {
+            null -> target.putNull(column)
+            is Number -> if (value is Double) target.put(column, value) else target.put(column, value.toLong())
+            else -> target.put(column, value.toString())
+        }
     }
 }

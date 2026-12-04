@@ -3,7 +3,8 @@
 An Android app that turns away calls by country code or number prefix, before the phone rings.
 
 **Status (2026-12-04):** version 1 (all nine items below) was finished in 0.4.0, 0.5.0 added the blocking extras from
-[POST_MVP.md](POST_MVP.md), and 0.6.0 adds its call history editor. All are tested on the emulator. The owner's phone has had Hushline since 0.3.0, with screening
+[POST_MVP.md](POST_MVP.md), 0.6.0 its call history editor, and 0.7.0
+its text editor. All are tested on the emulator, and the owner has tried the call history editor on the phone. The owner's phone has had Hushline since 0.3.0, with screening
 on and battery use Unrestricted. The phone tests wait until the owner can borrow a second phone.
 The project was first called Doorkeeper, and its folder still is.
 
@@ -133,5 +134,4 @@ Light and dark themes. The owner chose the "Prefix" icon and the "Status first" 
 ## Next steps
 
 1. Run phone tests 3 to 5, then wait for a real +213 call (test 6).
-2. Run the call history phone tests in [POST_MVP.md](POST_MVP.md), section 1.
-3. Build the SMS editor (0.7.0), section 2 there.
+2. Run the text editor phone tests in [POST_MVP.md](POST_MVP.md), section 2.
