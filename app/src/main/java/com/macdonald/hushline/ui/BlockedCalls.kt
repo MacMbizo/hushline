@@ -82,7 +82,10 @@ fun BlockedCallRow(call: BlockedCallEntity, alwaysAllowed: Boolean, onAllow: () 
             val rule = listOfNotNull(call.rulePrefix, call.ruleLabel?.ifBlank { null }).joinToString(", ")
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(time, style = MaterialTheme.typography.bodyMedium)
-                if (rule.isNotEmpty()) Text("Blocked by $rule", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (rule.isNotEmpty()) "Blocked by $rule" else "Blocked as a foreign number",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 Text("Sent by the network as ${call.rawHandle}", style = MaterialTheme.typography.bodyMedium)
                 if (alwaysAllowed) {
                     Text("Now on your always-allow list", fontWeight = FontWeight.Medium)

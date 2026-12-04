@@ -29,13 +29,14 @@ import com.macdonald.hushline.data.AllowedNumberEntity
 fun AllowEditor(
     entry: AllowedNumberEntity?,
     otherNumbers: List<String>,
+    homeCode: String,
     onDismiss: () -> Unit,
     onSave: (number: String, note: String) -> Unit,
     onDelete: () -> Unit,
 ) {
     var number by rememberSaveable { mutableStateOf(entry?.number.orEmpty()) }
     var note by rememberSaveable { mutableStateOf(entry?.label.orEmpty()) }
-    val input = remember(number, otherNumbers) { AllowInput.check(number, otherNumbers) }
+    val input = remember(number, otherNumbers, homeCode) { AllowInput.check(number, otherNumbers, homeCode) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

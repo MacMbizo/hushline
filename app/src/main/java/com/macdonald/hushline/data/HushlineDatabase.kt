@@ -16,6 +16,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Update
 import androidx.room.Upsert
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.macdonald.hushline.core.PhoneNumbers
 import com.macdonald.hushline.core.PrefixRule
 import com.macdonald.hushline.core.ScreeningConfig
 import kotlinx.coroutines.flow.Flow
@@ -69,8 +70,9 @@ interface HushlineDao {
     @Delete
     suspend fun deleteRule(rule: RuleEntity)
 
+    /** Returns the id of the new entry. */
     @Insert
-    suspend fun logBlocked(call: BlockedCallEntity)
+    suspend fun logBlocked(call: BlockedCallEntity): Long
 
     @Query("SELECT * FROM blocked_calls ORDER BY atMillis DESC, id DESC LIMIT 1000")
     fun observeBlocked(): Flow<List<BlockedCallEntity>>
@@ -93,26 +95,56 @@ interface HushlineDao {
     @Query("DELETE FROM allowed_numbers WHERE number = :number")
     suspend fun deleteAllowed(number: String)
 
-    @Query("SELECT value FROM settings WHERE name = :name")
-    suspend fun setting(name: String): String?
+    @Query("SELECT * FROM settings")
+    suspend fun settings(): List<SettingEntity>
 
-    @Query("SELECT value FROM settings WHERE name = :name")
-    fun observeSetting(name: String): Flow<String?>
+    @Query("SELECT * FROM settings")
+    fun observeSettings(): Flow<List<SettingEntity>>
 
     @Upsert
     suspend fun putSetting(setting: SettingEntity)
 }
 
-/** The setting holds the time a pause ends, in milliseconds. Missing or in the past means not paused. */
-const val PAUSED_UNTIL = "paused_until"
+private const val PAUSED_UNTIL = "paused_until"
+private const val BLOCK_FOREIGN = "block_foreign"
+private const val HOME_CODE = "home_code"
+private const val NOTIFY_BLOCKED = "notify_blocked"
+
+/** Every setting that has never been saved has its default here. */
+data class AppSettings(
+    /** When a pause ends. In the past means not paused. */
+    val pausedUntilMillis: Long = 0,
+    val blockForeign: Boolean = false,
+    val homeCode: String = PhoneNumbers.DEFAULT_HOME_CODE,
+    val notifyBlocked: Boolean = false,
+)
+
+fun List<SettingEntity>.toAppSettings(): AppSettings {
+    val saved = associate { it.name to it.value }
+    val default = AppSettings()
+    return AppSettings(
+        pausedUntilMillis = saved[PAUSED_UNTIL]?.toLongOrNull() ?: default.pausedUntilMillis,
+        blockForeign = saved[BLOCK_FOREIGN]?.toBooleanStrictOrNull() ?: default.blockForeign,
+        homeCode = saved[HOME_CODE] ?: default.homeCode,
+        notifyBlocked = saved[NOTIFY_BLOCKED]?.toBooleanStrictOrNull() ?: default.notifyBlocked,
+    )
+}
 
 suspend fun HushlineDao.pauseUntil(millis: Long) = putSetting(SettingEntity(PAUSED_UNTIL, millis.toString()))
+suspend fun HushlineDao.setBlockForeign(on: Boolean) = putSetting(SettingEntity(BLOCK_FOREIGN, on.toString()))
+suspend fun HushlineDao.setHomeCode(code: String) = putSetting(SettingEntity(HOME_CODE, code))
+suspend fun HushlineDao.setNotifyBlocked(on: Boolean) = putSetting(SettingEntity(NOTIFY_BLOCKED, on.toString()))
 
-suspend fun HushlineDao.screeningConfig() = ScreeningConfig(
-    rules = enabledRules().map { PrefixRule(it.prefix, it.label, it.enabled) },
-    alwaysAllow = allowedNumbers().toSet(),
-    pausedUntilMillis = setting(PAUSED_UNTIL)?.toLongOrNull() ?: 0,
-)
+suspend fun HushlineDao.screeningConfig(): ScreeningConfig {
+    val settings = settings().toAppSettings()
+    return ScreeningConfig(
+        rules = enabledRules().map { PrefixRule(it.prefix, it.label, it.enabled) },
+        alwaysAllow = allowedNumbers().toSet(),
+        pausedUntilMillis = settings.pausedUntilMillis,
+        blockForeign = settings.blockForeign,
+        homeCode = settings.homeCode,
+    )
+}
 
 @Database(
     entities = [RuleEntity::class, BlockedCallEntity::class, AllowedNumberEntity::class, SettingEntity::class],

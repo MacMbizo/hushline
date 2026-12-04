@@ -1,5 +1,6 @@
 package com.macdonald.hushline.ui
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.role.RoleManager
@@ -7,6 +8,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -67,11 +71,18 @@ import com.macdonald.hushline.core.Countries
 import com.macdonald.hushline.core.PauseLength
 import com.macdonald.hushline.core.timeLeft
 import com.macdonald.hushline.data.AllowedNumberEntity
-import com.macdonald.hushline.data.PAUSED_UNTIL
+import com.macdonald.hushline.data.AppSettings
 import com.macdonald.hushline.data.RuleEntity
 import com.macdonald.hushline.data.pauseUntil
+import com.macdonald.hushline.data.screeningConfig
+import com.macdonald.hushline.data.setBlockForeign
+import com.macdonald.hushline.data.setHomeCode
+import com.macdonald.hushline.data.setNotifyBlocked
+import com.macdonald.hushline.data.toAppSettings
+import com.macdonald.hushline.screening.BlockedNotifier
 import java.time.ZoneId
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val NEW_ENTRY = 0L
@@ -82,6 +93,7 @@ private data class Health(
     val roleHeld: Boolean,
     val backgroundRestricted: Boolean,
     val batteryUnrestricted: Boolean,
+    val notificationsAllowed: Boolean,
 )
 
 private fun readHealth(context: Context): Health {
@@ -92,6 +104,7 @@ private fun readHealth(context: Context): Health {
         backgroundRestricted = context.getSystemService(ActivityManager::class.java).isBackgroundRestricted,
         batteryUnrestricted = context.getSystemService(PowerManager::class.java)
             .isIgnoringBatteryOptimizations(context.packageName),
+        notificationsAllowed = BlockedNotifier.isAllowed(context),
     )
 }
 
@@ -110,13 +123,15 @@ fun MainScreen(app: HushlineApp) {
     val blocked by remember { app.dao.observeBlocked() }.collectAsStateWithLifecycle(emptyList())
     val allowed by remember { app.dao.observeAllowed() }.collectAsStateWithLifecycle(emptyList())
     val allowedNumbers = remember(allowed) { allowed.map { it.number }.toSet() }
-    val pauseSetting by remember { app.dao.observeSetting(PAUSED_UNTIL) }.collectAsStateWithLifecycle(null)
-    val pausedUntil = pauseSetting?.toLongOrNull() ?: 0
+    val settings by remember { app.dao.observeSettings().map { it.toAppSettings() } }
+        .collectAsStateWithLifecycle(AppSettings())
 
     // Null when the editor is closed, NEW_ENTRY when adding.
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var allowingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showingLog by rememberSaveable { mutableStateOf(false) }
+    var testing by rememberSaveable { mutableStateOf(false) }
+    var choosingHome by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
 
@@ -131,11 +146,53 @@ fun MainScreen(app: HushlineApp) {
         offerUndo("${showNumber(number)} will always get through") { app.dao.deleteAllowed(number) }
     }
 
+    fun notificationsHeldBack() {
+        uiScope.launch {
+            val result = snackbar.showSnackbar(
+                "Android is holding back Hushline's notifications",
+                actionLabel = "Settings",
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                launcher.launch(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
+                )
+            }
+        }
+    }
+    val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        health = readHealth(context)
+        if (!health.notificationsAllowed) notificationsHeldBack()
+    }
+    fun setNotify(on: Boolean) {
+        app.scope.launch { app.dao.setNotifyBlocked(on) }
+        when {
+            !on || health.notificationsAllowed -> Unit
+            Build.VERSION.SDK_INT >= 33 -> askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else -> notificationsHeldBack()
+        }
+    }
+
+    if (testing) NumberTester(health.roleHeld, app.dao::screeningConfig) { testing = false }
+    if (choosingHome) {
+        CountryPicker(
+            onDismiss = { choosingHome = false },
+            onPick = { country ->
+                choosingHome = false
+                app.scope.launch { app.dao.setHomeCode(country.code) }
+            },
+            title = "Home country",
+            include = Countries::canBeHome,
+        )
+    }
+
     val editing = rules.find { it.id == editingId }
     if (editingId == NEW_ENTRY || editing != null) {
         RuleEditor(
             rule = editing,
             otherPrefixes = rules.filter { it.id != editingId }.map { it.prefix },
+            homeCode = settings.homeCode,
             onDismiss = { editingId = null },
             onSave = { prefix, note ->
                 editingId = null
@@ -162,6 +219,7 @@ fun MainScreen(app: HushlineApp) {
         AllowEditor(
             entry = allowing,
             otherNumbers = allowed.filter { it.id != allowingId }.map { it.number },
+            homeCode = settings.homeCode,
             onDismiss = { allowingId = null },
             onSave = { number, note ->
                 allowingId = null
@@ -207,7 +265,7 @@ fun MainScreen(app: HushlineApp) {
             item {
                 StatusCard(
                     health,
-                    pausedUntil,
+                    settings.pausedUntilMillis,
                     onEnable = {
                         val roles = context.getSystemService(RoleManager::class.java)
                         launcher.launch(roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
@@ -235,13 +293,27 @@ fun MainScreen(app: HushlineApp) {
                 }
             }
             item { SectionHeader("Blocked prefixes", "Add") { editingId = NEW_ENTRY } }
-            if (rules.isEmpty()) item { EmptyNote("No prefixes, so every call gets through.") }
+            if (rules.isEmpty()) {
+                item { EmptyNote(if (settings.blockForeign) "No prefixes." else "No prefixes, so every call gets through.") }
+            }
             items(rules, key = { "rule-${it.id}" }) { rule ->
                 RuleRow(
                     rule,
                     onEdit = { editingId = rule.id },
                     onToggle = { on -> app.scope.launch { app.dao.updateRule(rule.copy(enabled = on)) } },
                 )
+            }
+            item {
+                val home = remember(settings.homeCode) { homeLabel(settings.homeCode) }
+                SwitchRow(
+                    "All foreign numbers",
+                    if (settings.blockForeign) {
+                        "Only $home, saved contacts and always-allowed numbers can call"
+                    } else {
+                        "Block every number from outside $home"
+                    },
+                    settings.blockForeign,
+                ) { on -> app.scope.launch { app.dao.setBlockForeign(on) } }
             }
             item { SectionHeader("Blocked calls", "See all".takeIf { blocked.isNotEmpty() }) { showingLog = true } }
             if (blocked.isEmpty()) {
@@ -255,6 +327,18 @@ fun MainScreen(app: HushlineApp) {
                 item { EmptyNote("Numbers here get through even if their prefix is blocked. Saved contacts already do.") }
             }
             items(allowed, key = { "allow-${it.id}" }) { entry -> AllowedRow(entry) { allowingId = entry.id } }
+            item { SectionHeader("Tools and settings", null) {} }
+            item { LinkRow("Test a number", "See whether it would be blocked, and why") { testing = true } }
+            item {
+                val heldBack = settings.notifyBlocked && !health.notificationsAllowed
+                SwitchRow(
+                    "Notify me about blocked calls",
+                    if (heldBack) "Not allowed in Android's settings" else "A silent notification for each one",
+                    settings.notifyBlocked && !heldBack,
+                    onChange = ::setNotify,
+                )
+            }
+            item { LinkRow("Home country", remember(settings.homeCode) { homeLabel(settings.homeCode) }) { choosingHome = true } }
         }
     }
 }
@@ -279,6 +363,32 @@ private fun SectionHeader(title: String, action: String?, onAction: () -> Unit) 
                 contentPadding = PaddingValues(start = 24.dp, top = 8.dp, bottom = 8.dp),
             ) { Text(action) }
         }
+    }
+}
+
+private fun homeLabel(code: String) = listOfNotNull(Countries.nameFor(code), "($code)").joinToString(" ")
+
+@Composable
+private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TitleAndDetail(title, detail, Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun LinkRow(title: String, detail: String, onClick: () -> Unit) =
+    TitleAndDetail(title, detail, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp))
+
+@Composable
+private fun TitleAndDetail(title: String, detail: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(title, fontWeight = FontWeight.SemiBold)
+        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

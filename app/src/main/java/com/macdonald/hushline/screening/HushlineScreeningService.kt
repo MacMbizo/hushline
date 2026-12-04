@@ -8,6 +8,7 @@ import com.macdonald.hushline.core.CallDecider
 import com.macdonald.hushline.core.Decision
 import com.macdonald.hushline.data.BlockedCallEntity
 import com.macdonald.hushline.data.screeningConfig
+import com.macdonald.hushline.data.toAppSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -46,7 +47,7 @@ class HushlineScreeningService : CallScreeningService() {
 
     private fun record(app: HushlineApp, raw: String, block: Decision.Block) {
         app.scope.launch {
-            try {
+            val id = try {
                 app.dao.logBlocked(
                     BlockedCallEntity(
                         rawHandle = raw,
@@ -58,6 +59,14 @@ class HushlineScreeningService : CallScreeningService() {
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Call was blocked but could not be logged", e)
+                0L
+            }
+            try {
+                if (app.dao.settings().toAppSettings().notifyBlocked && BlockedNotifier.isAllowed(app)) {
+                    BlockedNotifier.show(app, id.toInt(), block.number)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Call was blocked but the notification failed", e)
             }
         }
     }

@@ -37,8 +37,13 @@ object CallDecider {
             .maxByOrNull { normalize(it.prefix)?.length ?: 0 }
         if (rule != null) return Decision.Block(number, rule)
 
-        val foreign = number.startsWith("+") && !number.startsWith(config.homeCode)
-        if (config.blockForeign && foreign) return Decision.Block(number, null)
+        if (config.blockForeign && isForeign(number, config.homeCode)) return Decision.Block(number, null)
         return Decision.Allow(Decision.AllowReason.NO_MATCH)
+    }
+
+    /** Compares whole calling codes, because +1 876 (Jamaica) is foreign to someone whose home is +1. */
+    private fun isForeign(number: String, homeCode: String): Boolean {
+        if (!number.startsWith("+")) return false
+        return Countries.codeFor(number)?.let { it != homeCode } ?: !number.startsWith(homeCode)
     }
 }

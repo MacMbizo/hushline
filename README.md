@@ -5,9 +5,10 @@ An Android app that turns away calls by country code or number prefix, before th
 It uses Android's own call-screening role: no root, no internet access, and no access to contacts or call history.
 Saved contacts always get through. If anything goes wrong while checking a call, the call is let through.
 
-**Status:** 0.3.0. It blocks any country code or longer prefix you add (`+213`, Algeria, is there from the start), lists the
-calls it turned away, always lets chosen numbers through, and can be paused. Still to come: blocking all foreign numbers,
-notifications and a number tester. See [PLAN.md](PLAN.md) and [POST_MVP.md](POST_MVP.md).
+**Status:** 0.4.0, with everything planned for version 1 built. It blocks any country code or longer prefix you add (`+213`, Algeria, is there from the start), lists the
+calls it turned away, always lets chosen numbers through, and can be paused. It can also block all foreign numbers, show a
+silent notification for each blocked call, and test any number against the rules. Testing on a real phone is under way. See
+[PLAN.md](PLAN.md) and [POST_MVP.md](POST_MVP.md).
 
 ## Build and install
 

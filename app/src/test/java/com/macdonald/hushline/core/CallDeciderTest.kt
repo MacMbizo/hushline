@@ -93,6 +93,20 @@ class CallDeciderTest {
         assertAllowed(AllowReason.NO_MATCH, "+213551234567", ScreeningConfig(rules))
     }
 
+    @Test fun `foreign compares whole calling codes`() {
+        val us = ScreeningConfig(emptyList(), blockForeign = true, homeCode = "+1")
+        assertBlocked("+18765551234", us)
+        assertAllowed(AllowReason.NO_MATCH, "+12125551234", us)
+        val southAfrica = us.copy(homeCode = "+27")
+        assertAllowed(AllowReason.NO_MATCH, "0821234567", southAfrica)
+        assertBlocked("+263771234567", southAfrica)
+    }
+
+    @Test fun `always allow beats the foreign switch`() {
+        val config = ScreeningConfig(emptyList(), setOf("+447700900123"), blockForeign = true)
+        assertAllowed(AllowReason.ALWAYS_ALLOWED, "+447700900123", config)
+    }
+
     @Test fun `foreign switch spares home numbers in every format`() {
         val foreign = ScreeningConfig(emptyList(), blockForeign = true)
         assertEquals(Decision.Block("+447700900123", null), decide("+447700900123", foreign))

@@ -2,8 +2,8 @@
 
 An Android app that turns away calls by country code or number prefix, before the phone rings.
 
-**Status (2026-12-04):** 0.3.0 built and tested on the emulator: items 1 to 6 below, with the chosen icon and main screen. Not yet
-installed on the phone. Still to build: items 7 to 9.
+**Status (2026-12-04):** 0.4.0 has all nine items below, tested on the emulator. The owner's phone has had Hushline since
+0.3.0, with screening on and battery use Unrestricted. The phone tests are still to do.
 The project was first called Doorkeeper, and its folder still is.
 
 ## The problem
@@ -116,11 +116,18 @@ Light and dark themes. The owner chose the "Prefix" icon and the "Status first" 
 - Only one app can hold the call-screening role. Hushline replaces Truecaller or similar in that role.
 - A caller who hangs up before Android finishes screening can still leave a missed-call entry, though the phone never
   rang. Seen on a slow, freshly started emulator; check how the phone behaves.
+- Android gives the whole check 5 seconds, and an unanswered call rings. On the emulator the check normally takes about
+  0.3 s, but just after a restart Android took up to 3.6 s before it even reached Hushline. One +213 call did ring in those
+  first minutes, without Android ever starting Hushline. It did not happen again in 26 further calls, so the cause is
+  likely but not proven. Nothing in the app can change it.
+- "Foreign" compares whole calling codes, so +1 876 (Jamaica) is foreign to a +1 home. Numbers sent without + or 00 are
+  never treated as foreign.
+- Holding the call-screening role also grants the notification permission, so Android often does not ask.
 - After a restart, Hushline cannot screen calls until the phone is first unlocked.
 - A scammer who fakes a local number will get past a country rule.
 - Never ring back an unknown +213 number.
 
 ## Next steps
 
-1. Install on the phone and run phone tests 3 and 4.
-2. Build the rest of version 1: items 7 to 9.
+1. Run phone tests 3 to 5, then wait for a real +213 call (test 6).
+2. Choose what to build from [POST_MVP.md](POST_MVP.md).

@@ -37,11 +37,16 @@ object Countries {
 
     private val byCode: Map<String, List<Country>> by lazy { byTableOrder.groupBy { it.code } }
 
+    /** The calling code that [number] starts with. The longest wins: `+1876...` is Jamaica, not the United States. */
+    fun codeFor(number: String): String? =
+        (minOf(number.length, 5) downTo 2).map { number.take(it) }.firstOrNull { it in byCode }
+
     /** Who uses the calling code that [number] starts with, or null if no calling code matches. */
     fun nameFor(number: String): String? =
-        (minOf(number.length, 5) downTo 2)
-            .firstNotNullOfOrNull { byCode[number.take(it)] }
-            ?.joinToString(" / ") { it.name }
+        codeFor(number)?.let(byCode::get)?.joinToString(" / ") { it.name }
+
+    /** False for satellite and global networks, which nobody can live in. */
+    fun canBeHome(country: Country): Boolean = country !in NETWORKS
 
     fun search(query: String): List<Country> {
         val text = query.trim()

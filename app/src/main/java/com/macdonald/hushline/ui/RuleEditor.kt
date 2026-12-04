@@ -44,6 +44,7 @@ import com.macdonald.hushline.data.RuleEntity
 fun RuleEditor(
     rule: RuleEntity?,
     otherPrefixes: List<String>,
+    homeCode: String,
     onDismiss: () -> Unit,
     onSave: (prefix: String, note: String) -> Unit,
     onDelete: () -> Unit,
@@ -51,7 +52,7 @@ fun RuleEditor(
     var prefix by rememberSaveable { mutableStateOf(rule?.prefix.orEmpty()) }
     var note by rememberSaveable { mutableStateOf(rule?.label.orEmpty()) }
     var picking by rememberSaveable { mutableStateOf(false) }
-    val input = remember(prefix, otherPrefixes) { RuleInput.check(prefix, otherPrefixes) }
+    val input = remember(prefix, otherPrefixes, homeCode) { RuleInput.check(prefix, otherPrefixes, homeCode) }
 
     if (picking) {
         CountryPicker(
@@ -119,14 +120,19 @@ private fun explain(input: RuleInput): String = when (input) {
 }
 
 @Composable
-private fun CountryPicker(onDismiss: () -> Unit, onPick: (Country) -> Unit) {
+fun CountryPicker(
+    onDismiss: () -> Unit,
+    onPick: (Country) -> Unit,
+    title: String = "Choose a country",
+    include: (Country) -> Boolean = { true },
+) {
     var query by rememberSaveable { mutableStateOf("") }
-    val results = remember(query) { Countries.search(query) }
+    val results = remember(query) { Countries.search(query).filter(include) }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 20.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Choose a country", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                 }
                 OutlinedTextField(
