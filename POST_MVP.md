@@ -87,18 +87,22 @@ Session** flow.
 
 ## 3. Other Version 2 candidates (blocking & UX upgrades)
 
-- **Hide blocked calls from Phone Recents (`setSkipCallLog(true)` toggle):** Optional Wangiri safety switch once the
-  user trusts the rules, preventing accidental callbacks from missed-call history.
 - **Trusted countries / prefixes allow-list:** Pair with "Block all foreign numbers" so specific foreign codes (e.g.,
   `+27`, `+44`) can still get through without whitelisting every individual caller.
-- **Block withheld / private / unknown numbers:** Opt-in toggle using `Call.Details.getHandlePresentation()`
-  (`PRESENTATION_RESTRICTED` / `PRESENTATION_UNKNOWN`).
 - **Per-rule action (Reject vs. Silence):** Option to use `setSilenceCall(true)` instead of `setRejectCall(true)`.
 - **Quick Settings pause tile:** Pause for 1 hour or resume directly from the notification shade.
 - **Local JSON export / import:** Backup and restore rules and always-allow lists via Android's system file picker
   (Storage Access Framework — zero extra permissions).
 - **Blocked log auto-prune:** Keep only the last N entries or N days so cold starts stay fast.
-- **Dual-SIM log & per-SIM rules:** Log which SIM received the call (`getAccountHandle()`) and optionally scope rules per
-  SIM.
 - **STIR/SHAKEN verification logging:** Record `getCallerNumberVerificationStatus()` in the log (no extra permission) to
   see whether the carrier supplies verification data.
+
+### Ruled out (checked 2026-12-04 in the Android 37 source)
+
+- **Hiding blocked calls with `setSkipCallLog(true)`:** Android ignores it unless the app comes from the carrier or the
+  system. Also tried on the emulator: the call was still logged, as type Blocked. Removing those entries afterwards would
+  need `WRITE_CALL_LOG`, so it belongs with the Call Log Editor in section 1.
+- **Blocking withheld, private or unknown numbers:** Android never passes these calls to a screening app. Samsung's Phone
+  app has its own setting for them.
+- **Logging the SIM, or rules per SIM:** a screening app is only promised the number, direction, times and verification
+  status. `getAccountHandle()` is not on that list.
