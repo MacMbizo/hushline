@@ -1,0 +1,4 @@
+<resources>
+    <color name="icon_background">#1F4E78</color>
+    <style name="Theme.Hushline" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

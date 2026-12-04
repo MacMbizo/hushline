@@ -1,0 +1,82 @@
+package com.macdonald.hushline.screening
+
+import android.telecom.Call
+import android.telecom.CallScreeningService
+import android.util.Log
+import com.macdonald.hushline.HushlineApp
+import com.macdonald.hushline.core.CallDecider
+import com.macdonald.hushline.core.Decision
+import com.macdonald.hushline.core.PrefixRule
+import com.macdonald.hushline.core.ScreeningConfig
+import com.macdonald.hushline.data.BlockedCallEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** If anything goes wrong here, the call goes through. An error must never block a genuine call. */
+class HushlineScreeningService : CallScreeningService() {
+
+    override fun onScreenCall(details: Call.Details) {
+        val app = application as HushlineApp
+        val raw = details.handle?.schemeSpecificPart
+        val incoming = details.callDirection == Call.Details.DIRECTION_INCOMING
+
+        // Not a child of the waiting coroutine, so a stuck database cannot hold up the timeout.
+        val pending = app.scope.async {
+            val rules = app.dao.enabledRules().map { PrefixRule(it.prefix, it.label, it.enabled) }
+            CallDecider.decide(raw, incoming, ScreeningConfig(rules), System.currentTimeMillis())
+        }
+
+        app.scope.launch(Dispatchers.Main.immediate) {
+            val decision = try {
+                withTimeoutOrNull(DECISION_TIMEOUT_MILLIS) { pending.await() }
+            } catch (e: Exception) {
+                Log.e(TAG, "Screening failed, letting the call through", e)
+                null
+            }
+            val block = decision as? Decision.Block
+            try {
+                respondToCall(details, if (block != null) reject() else allow())
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not answer Android", e)
+                return@launch
+            }
+            if (block != null) record(app, raw.orEmpty(), block)
+        }
+    }
+
+    private fun record(app: HushlineApp, raw: String, block: Decision.Block) {
+        app.scope.launch {
+            try {
+                app.dao.logBlocked(
+                    BlockedCallEntity(
+                        rawHandle = raw,
+                        number = block.number,
+                        rulePrefix = block.rule?.prefix,
+                        ruleLabel = block.rule?.label,
+                        atMillis = System.currentTimeMillis(),
+                    ),
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Call was blocked but could not be logged", e)
+            }
+        }
+    }
+
+    private fun allow() = CallResponse.Builder().build()
+
+    private fun reject() = CallResponse.Builder()
+        .setDisallowCall(true)
+        .setRejectCall(true)
+        .setSkipNotification(true)
+        .setSkipCallLog(false)
+        .build()
+
+    private companion object {
+        const val TAG = "Hushline"
+
+        /** Android gives up after 5 seconds. */
+        const val DECISION_TIMEOUT_MILLIS = 3_500L
+    }
+}
