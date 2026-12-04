@@ -6,9 +6,8 @@ import android.util.Log
 import com.macdonald.hushline.HushlineApp
 import com.macdonald.hushline.core.CallDecider
 import com.macdonald.hushline.core.Decision
-import com.macdonald.hushline.core.PrefixRule
-import com.macdonald.hushline.core.ScreeningConfig
 import com.macdonald.hushline.data.BlockedCallEntity
+import com.macdonald.hushline.data.screeningConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -24,8 +23,7 @@ class HushlineScreeningService : CallScreeningService() {
 
         // Not a child of the waiting coroutine, so a stuck database cannot hold up the timeout.
         val pending = app.scope.async {
-            val rules = app.dao.enabledRules().map { PrefixRule(it.prefix, it.label, it.enabled) }
-            CallDecider.decide(raw, incoming, ScreeningConfig(rules), System.currentTimeMillis())
+            CallDecider.decide(raw, incoming, app.dao.screeningConfig(), System.currentTimeMillis())
         }
 
         app.scope.launch(Dispatchers.Main.immediate) {

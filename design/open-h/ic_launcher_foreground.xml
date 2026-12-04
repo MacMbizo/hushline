@@ -1,0 +1,11 @@
+<!-- "Open H": spare mark, not used by the app. See design/README.md. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.761" android:scaleY="0.761" android:translateX="29.65" android:translateY="29.65">
+        <path android:pathData="M17,12 L17,52 M17,32 L25,32"
+            android:strokeColor="#FFFFFF" android:strokeWidth="6" android:strokeLineCap="round" />
+        <path android:pathData="M47,12 L47,52 M47,32 L39,32"
+            android:strokeColor="#5FD6C8" android:strokeWidth="6" android:strokeLineCap="round" />
+    </group>
+</vector>

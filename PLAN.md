@@ -2,8 +2,8 @@
 
 An Android app that turns away calls by country code or number prefix, before the phone rings.
 
-**Status (2026-12-04):** 0.2.0 built and tested on the emulator: prefix blocking, the setup screen, rule editing with a country
-picker, and a basic blocked log. Not yet installed on the phone. Still to build: items 4 and 6 to 9 below, and the rest of 5.
+**Status (2026-12-04):** 0.3.0 built and tested on the emulator: items 1 to 6 below, with the chosen icon and main screen. Not yet
+installed on the phone. Still to build: items 7 to 9.
 The project was first called Doorkeeper, and its folder still is.
 
 ## The problem
@@ -29,7 +29,7 @@ Build the first two items first and get them onto the phone. That alone solves t
 5. **Blocked log.** Number, country, time and the rule that matched, with "Always allow this number" on each entry.
    Also capture and show (on expand) the raw carrier `tel:` handle alongside the normalized number so carrier
    formatting can be verified from real calls. Kept only on the phone, and can be cleared.
-6. **Pause.** For 1 hour, until tomorrow, or until switched back on.
+6. **Pause.** For 1 hour, until midnight, or until switched back on.
 7. **Block all foreign numbers** except contacts. Off by default. Home country is Zimbabwe (`+263`), changeable.
 8. **Notification for blocked calls.** Off by default.
 9. **Number tester.** A built-in "Test a number" simulator where typing or pasting any number shows how it is
@@ -78,7 +78,7 @@ request their extra call-log or SMS permissions strictly opt-in, and still never
 
 ## Tools
 
-- Kotlin and Jetpack Compose (Material 3), one small native app. Room for rules and log, DataStore for settings.
+- Kotlin and Jetpack Compose (Material 3), one small native app. Room for rules, log and settings.
 - `minSdk` 29 (needed for the role), `compileSdk` 37.
 - Application id: `com.macdonald.hushline`. Do not change it, as that would make it a different app.
 - On this PC: Android SDK in `%LOCALAPPDATA%\Android\Sdk` (platform 37.0, build-tools 36.0.0 and 37.0.0), and
@@ -88,7 +88,8 @@ request their extra call-log or SMS permissions strictly opt-in, and still never
 ## Design
 
 Calm and clear, with a purposeful geometric mark. No generic icons such as a star or a stock shield.
-Show the owner a few icon and main-screen options before settling on one. Light and dark themes.
+Light and dark themes. The owner chose the "Prefix" icon and the "Status first" main screen on 2026-12-04. The spare
+"Open H" mark is kept in [design/](design/README.md) for when the app does more.
 
 ## Installing and testing
 
@@ -122,5 +123,4 @@ Show the owner a few icon and main-screen options before settling on one. Light 
 ## Next steps
 
 1. Install on the phone and run phone tests 3 and 4.
-2. Show the owner icon and main-screen options. The current icon is a placeholder.
-3. Build the rest of version 1.
+2. Build the rest of version 1: items 7 to 9.

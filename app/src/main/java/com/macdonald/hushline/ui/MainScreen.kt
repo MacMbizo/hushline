@@ -13,17 +13,24 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -35,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,21 +53,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.macdonald.hushline.HushlineApp
 import com.macdonald.hushline.core.Countries
-import com.macdonald.hushline.data.BlockedCallEntity
+import com.macdonald.hushline.core.PauseLength
+import com.macdonald.hushline.core.timeLeft
+import com.macdonald.hushline.data.AllowedNumberEntity
+import com.macdonald.hushline.data.PAUSED_UNTIL
 import com.macdonald.hushline.data.RuleEntity
-import java.text.DateFormat
-import java.util.Date
+import com.macdonald.hushline.data.pauseUntil
+import java.time.ZoneId
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val NEW_RULE = 0L
+private const val NEW_ENTRY = 0L
+private const val RECENT_CALLS = 3
 
 private data class Health(
     val roleAvailable: Boolean,
@@ -92,14 +108,31 @@ fun MainScreen(app: HushlineApp) {
 
     val rules by remember { app.dao.observeRules() }.collectAsStateWithLifecycle(emptyList())
     val blocked by remember { app.dao.observeBlocked() }.collectAsStateWithLifecycle(emptyList())
+    val allowed by remember { app.dao.observeAllowed() }.collectAsStateWithLifecycle(emptyList())
+    val allowedNumbers = remember(allowed) { allowed.map { it.number }.toSet() }
+    val pauseSetting by remember { app.dao.observeSetting(PAUSED_UNTIL) }.collectAsStateWithLifecycle(null)
+    val pausedUntil = pauseSetting?.toLongOrNull() ?: 0
 
-    // Null when the editor is closed, NEW_RULE when adding.
+    // Null when the editor is closed, NEW_ENTRY when adding.
     var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var allowingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showingLog by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
 
+    fun offerUndo(message: String, undo: suspend () -> Unit) {
+        uiScope.launch {
+            val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) app.scope.launch { undo() }
+        }
+    }
+    fun allow(number: String) {
+        app.scope.launch { app.dao.addAllowed(AllowedNumberEntity(number = number, label = "")) }
+        offerUndo("${showNumber(number)} will always get through") { app.dao.deleteAllowed(number) }
+    }
+
     val editing = rules.find { it.id == editingId }
-    if (editingId == NEW_RULE || editing != null) {
+    if (editingId == NEW_ENTRY || editing != null) {
         RuleEditor(
             rule = editing,
             otherPrefixes = rules.filter { it.id != editingId }.map { it.prefix },
@@ -118,31 +151,73 @@ fun MainScreen(app: HushlineApp) {
                 editingId = null
                 if (editing != null) {
                     app.scope.launch { app.dao.deleteRule(editing) }
-                    uiScope.launch {
-                        val result = snackbar.showSnackbar(
-                            "${editing.prefix} is no longer blocked",
-                            actionLabel = "Undo",
-                            duration = SnackbarDuration.Long,
-                        )
-                        if (result == SnackbarResult.ActionPerformed) app.scope.launch { app.dao.addRule(editing) }
+                    offerUndo("${editing.prefix} is no longer blocked") { app.dao.addRule(editing) }
+                }
+            },
+        )
+    }
+
+    val allowing = allowed.find { it.id == allowingId }
+    if (allowingId == NEW_ENTRY || allowing != null) {
+        AllowEditor(
+            entry = allowing,
+            otherNumbers = allowed.filter { it.id != allowingId }.map { it.number },
+            onDismiss = { allowingId = null },
+            onSave = { number, note ->
+                allowingId = null
+                app.scope.launch {
+                    if (allowing == null) {
+                        app.dao.addAllowed(AllowedNumberEntity(number = number, label = note))
+                    } else {
+                        app.dao.updateAllowed(allowing.copy(number = number, label = note))
                     }
+                }
+            },
+            onDelete = {
+                allowingId = null
+                if (allowing != null) {
+                    app.scope.launch { app.dao.deleteAllowed(allowing.number) }
+                    offerUndo("${showNumber(allowing.number)} removed") { app.dao.addAllowed(allowing) }
                 }
             },
         )
     }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { insets ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(insets),
-            contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item { Text("Hushline", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold) }
+        if (showingLog) {
+            BlockedCallsScreen(
+                calls = blocked,
+                allowedNumbers = allowedNumbers,
+                insets = insets,
+                onBack = { showingLog = false },
+                onClear = { app.scope.launch { app.dao.clearBlocked() } },
+                onAllow = ::allow,
+            )
+            return@Scaffold
+        }
+        LazyColumn(modifier = Modifier.fillMaxSize().padding(insets), contentPadding = PaddingValues(20.dp)) {
             item {
-                StatusCard(health) {
-                    val roles = context.getSystemService(RoleManager::class.java)
-                    launcher.launch(roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
-                }
+                Text(
+                    "Hushline",
+                    Modifier.padding(bottom = 18.dp),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            item {
+                StatusCard(
+                    health,
+                    pausedUntil,
+                    onEnable = {
+                        val roles = context.getSystemService(RoleManager::class.java)
+                        launcher.launch(roles.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+                    },
+                    onPause = { length ->
+                        val end = length.endMillis(System.currentTimeMillis(), ZoneId.systemDefault())
+                        app.scope.launch { app.dao.pauseUntil(end) }
+                    },
+                    onResume = { app.scope.launch { app.dao.pauseUntil(0) } },
+                )
             }
             if (health.backgroundRestricted || !health.batteryUnrestricted) {
                 item {
@@ -159,20 +234,8 @@ fun MainScreen(app: HushlineApp) {
                     }
                 }
             }
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Blocked prefixes", Modifier.weight(1f))
-                    TextButton(onClick = { editingId = NEW_RULE }) { Text("Add") }
-                }
-            }
-            if (rules.isEmpty()) {
-                item {
-                    Text(
-                        "No prefixes, so every call gets through.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            item { SectionHeader("Blocked prefixes", "Add") { editingId = NEW_ENTRY } }
+            if (rules.isEmpty()) item { EmptyNote("No prefixes, so every call gets through.") }
             items(rules, key = { "rule-${it.id}" }) { rule ->
                 RuleRow(
                     rule,
@@ -180,36 +243,53 @@ fun MainScreen(app: HushlineApp) {
                     onToggle = { on -> app.scope.launch { app.dao.updateRule(rule.copy(enabled = on)) } },
                 )
             }
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Blocked calls", Modifier.weight(1f))
-                    if (blocked.isNotEmpty()) {
-                        TextButton(onClick = { app.scope.launch { app.dao.clearBlocked() } }) { Text("Clear") }
-                    }
-                }
-            }
+            item { SectionHeader("Blocked calls", "See all".takeIf { blocked.isNotEmpty() }) { showingLog = true } }
             if (blocked.isEmpty()) {
-                item {
-                    Text(
-                        "None yet. Calls that Hushline turns away are listed here, only on this phone.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                item { EmptyNote("None yet. Calls that Hushline turns away are listed here, only on this phone.") }
             }
-            items(blocked, key = { "call-${it.id}" }) { BlockedRow(it) }
+            items(blocked.take(RECENT_CALLS), key = { "call-${it.id}" }) { call ->
+                BlockedCallRow(call, call.number in allowedNumbers) { allow(call.number) }
+            }
+            item { SectionHeader("Always allow", "Add") { allowingId = NEW_ENTRY } }
+            if (allowed.isEmpty()) {
+                item { EmptyNote("Numbers here get through even if their prefix is blocked. Saved contacts already do.") }
+            }
+            items(allowed, key = { "allow-${it.id}" }) { entry -> AllowedRow(entry) { allowingId = entry.id } }
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+private fun SectionHeader(title: String, action: String?, onAction: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 18.dp).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (action != null) {
+            TextButton(
+                onClick = onAction,
+                // Keeps the text in line with the right edge of the rows below.
+                modifier = Modifier.widthIn(min = 1.dp).semantics { contentDescription = "$action: $title" },
+                contentPadding = PaddingValues(start = 24.dp, top = 8.dp, bottom = 8.dp),
+            ) { Text(action) }
+        }
+    }
 }
+
+@Composable
+private fun EmptyNote(text: String) = Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
 private fun Notice(title: String, body: String, container: Color, content: Color, action: @Composable () -> Unit = {}) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = container, contentColor = content),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -221,15 +301,44 @@ private fun Notice(title: String, body: String, container: Color, content: Color
 }
 
 @Composable
-private fun StatusCard(health: Health, onEnable: () -> Unit) {
+private fun StatusCard(
+    health: Health,
+    pausedUntil: Long,
+    onEnable: () -> Unit,
+    onPause: (PauseLength) -> Unit,
+    onResume: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Wakes on each minute of the countdown, and at the moment the pause ends.
+    LifecycleResumeEffect(pausedUntil) {
+        val ticking = lifecycleScope.launch {
+            while (true) {
+                now = System.currentTimeMillis()
+                val left = pausedUntil - now
+                if (left <= 0 || pausedUntil == Long.MAX_VALUE) break
+                delay((left - 1) % 60_000 + 1)
+            }
+        }
+        onPauseOrDispose { ticking.cancel() }
+    }
     when {
+        health.roleHeld && now < pausedUntil -> Notice(
+            "Paused",
+            if (pausedUntil == Long.MAX_VALUE) {
+                "Every call gets through until you switch blocking back on."
+            } else {
+                "Every call gets through. Blocking starts again in ${timeLeft(pausedUntil - now)}."
+            },
+            colors.tertiaryContainer,
+            colors.onTertiaryContainer,
+        ) { NoticeButton("Resume now", colors.onTertiaryContainer, colors.tertiaryContainer, onResume) }
         health.roleHeld -> Notice(
             "Screening is on",
             "Matching calls are rejected before the phone rings. Saved contacts always get through.",
             colors.primaryContainer,
             colors.onPrimaryContainer,
-        )
+        ) { PauseButton(onPause) }
         health.roleAvailable -> Notice(
             "Screening is off",
             "Nothing is being blocked. Make Hushline your call-screening app to start. " +
@@ -243,6 +352,33 @@ private fun StatusCard(health: Health, onEnable: () -> Unit) {
             colors.errorContainer,
             colors.onErrorContainer,
         )
+    }
+}
+
+@Composable
+private fun NoticeButton(text: String, container: Color, content: Color, onClick: () -> Unit) {
+    Button(onClick, colors = ButtonDefaults.buttonColors(container, content)) { Text(text) }
+}
+
+@Composable
+private fun PauseButton(onPause: (PauseLength) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Box {
+        NoticeButton("Pause", colors.onPrimaryContainer, colors.primaryContainer) { choosing = true }
+        DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
+            for (length in PauseLength.entries) {
+                val label = when (length) {
+                    PauseLength.ONE_HOUR -> "For 1 hour"
+                    PauseLength.UNTIL_TOMORROW -> "Until midnight"
+                    PauseLength.UNTIL_RESUMED -> "Until I switch it back on"
+                }
+                DropdownMenuItem(text = { Text(label) }, onClick = {
+                    choosing = false
+                    onPause(length)
+                })
+            }
+        }
     }
 }
 
@@ -289,19 +425,14 @@ private fun RuleRow(rule: RuleEntity, onEdit: () -> Unit, onToggle: (Boolean) ->
 }
 
 @Composable
-private fun BlockedRow(call: BlockedCallEntity) {
-    val time = remember(call.atMillis) {
-        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(call.atMillis))
-    }
-    val country = remember(call.number) { Countries.nameFor(call.number) }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.fillMaxWidth()) {
-        Text(call.number, fontWeight = FontWeight.SemiBold)
+private fun AllowedRow(entry: AllowedNumberEntity, onEdit: () -> Unit) {
+    val country = remember(entry.number) { Countries.nameFor(entry.number) }
+    Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Edit", onClick = onEdit).padding(vertical = 8.dp)) {
+        Text(showNumber(entry.number), fontWeight = FontWeight.SemiBold)
         Text(
-            listOfNotNull(time, country, call.rulePrefix?.let { "rule $it" }, call.ruleLabel?.ifBlank { null }).joinToString(" · "),
-            color = muted,
+            listOfNotNull(country, entry.label.ifBlank { null }).joinToString(" · "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
-        Text("Received as ${call.rawHandle}", color = muted, style = MaterialTheme.typography.bodySmall)
     }
 }
