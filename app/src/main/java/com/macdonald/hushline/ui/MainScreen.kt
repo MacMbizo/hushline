@@ -11,6 +11,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,28 +26,40 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.macdonald.hushline.HushlineApp
+import com.macdonald.hushline.core.Countries
 import com.macdonald.hushline.data.BlockedCallEntity
 import com.macdonald.hushline.data.RuleEntity
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
+
+private const val NEW_RULE = 0L
 
 private data class Health(
     val roleAvailable: Boolean,
@@ -80,7 +93,45 @@ fun MainScreen(app: HushlineApp) {
     val rules by remember { app.dao.observeRules() }.collectAsStateWithLifecycle(emptyList())
     val blocked by remember { app.dao.observeBlocked() }.collectAsStateWithLifecycle(emptyList())
 
-    Scaffold { insets ->
+    // Null when the editor is closed, NEW_RULE when adding.
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val uiScope = rememberCoroutineScope()
+
+    val editing = rules.find { it.id == editingId }
+    if (editingId == NEW_RULE || editing != null) {
+        RuleEditor(
+            rule = editing,
+            otherPrefixes = rules.filter { it.id != editingId }.map { it.prefix },
+            onDismiss = { editingId = null },
+            onSave = { prefix, note ->
+                editingId = null
+                app.scope.launch {
+                    if (editing == null) {
+                        app.dao.addRule(RuleEntity(prefix = prefix, label = note, enabled = true))
+                    } else {
+                        app.dao.updateRule(editing.copy(prefix = prefix, label = note))
+                    }
+                }
+            },
+            onDelete = {
+                editingId = null
+                if (editing != null) {
+                    app.scope.launch { app.dao.deleteRule(editing) }
+                    uiScope.launch {
+                        val result = snackbar.showSnackbar(
+                            "${editing.prefix} is no longer blocked",
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Long,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) app.scope.launch { app.dao.addRule(editing) }
+                    }
+                }
+            },
+        )
+    }
+
+    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { insets ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(insets),
             contentPadding = PaddingValues(20.dp),
@@ -108,8 +159,27 @@ fun MainScreen(app: HushlineApp) {
                     }
                 }
             }
-            item { SectionTitle("Blocked prefixes") }
-            items(rules, key = { "rule-${it.id}" }) { RuleRow(it) }
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("Blocked prefixes", Modifier.weight(1f))
+                    TextButton(onClick = { editingId = NEW_RULE }) { Text("Add") }
+                }
+            }
+            if (rules.isEmpty()) {
+                item {
+                    Text(
+                        "No prefixes, so every call gets through.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            items(rules, key = { "rule-${it.id}" }) { rule ->
+                RuleRow(
+                    rule,
+                    onEdit = { editingId = rule.id },
+                    onToggle = { on -> app.scope.launch { app.dao.updateRule(rule.copy(enabled = on)) } },
+                )
+            }
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle("Blocked calls", Modifier.weight(1f))
@@ -193,11 +263,28 @@ private fun BatteryCard(restricted: Boolean, onFix: () -> Unit) {
 }
 
 @Composable
-private fun RuleRow(rule: RuleEntity) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(rule.prefix, fontWeight = FontWeight.SemiBold)
-        Text(rule.label, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (!rule.enabled) Text("Off")
+private fun RuleRow(rule: RuleEntity, onEdit: () -> Unit, onToggle: (Boolean) -> Unit) {
+    val country = remember(rule.prefix) { Countries.nameFor(rule.prefix) }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            Modifier.weight(1f).clickable(onClickLabel = "Edit", onClick = onEdit).padding(vertical = 8.dp),
+        ) {
+            Text(rule.prefix, fontWeight = FontWeight.SemiBold)
+            Text(
+                listOfNotNull(country, rule.label.ifBlank { null }).joinToString(" · "),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        Switch(
+            checked = rule.enabled,
+            onCheckedChange = onToggle,
+            modifier = Modifier.semantics { contentDescription = "Block ${rule.prefix}" },
+        )
     }
 }
 
@@ -206,11 +293,12 @@ private fun BlockedRow(call: BlockedCallEntity) {
     val time = remember(call.atMillis) {
         DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(call.atMillis))
     }
+    val country = remember(call.number) { Countries.nameFor(call.number) }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth()) {
         Text(call.number, fontWeight = FontWeight.SemiBold)
         Text(
-            listOfNotNull(time, call.ruleLabel, call.rulePrefix?.let { "rule $it" }).joinToString(" · "),
+            listOfNotNull(time, country, call.rulePrefix?.let { "rule $it" }, call.ruleLabel?.ifBlank { null }).joinToString(" · "),
             color = muted,
             style = MaterialTheme.typography.bodyMedium,
         )

@@ -2,8 +2,8 @@
 
 An Android app that turns away calls by country code or number prefix, before the phone rings.
 
-**Status (2026-12-04):** 0.1.0 built and tested on the emulator: prefix blocking, the setup screen and a basic blocked log.
-Not yet installed on the phone. Still to build: pause, and items 3, 4 and 6 to 9 below, plus the rest of 5.
+**Status (2026-12-04):** 0.2.0 built and tested on the emulator: prefix blocking, the setup screen, rule editing with a country
+picker, and a basic blocked log. Not yet installed on the phone. Still to build: items 4 and 6 to 9 below, and the rest of 5.
 The project was first called Doorkeeper, and its folder still is.
 
 ## The problem
@@ -66,6 +66,8 @@ Android starts the service when a call arrives, so there is no permanent backgro
   only if the log of a real call shows the network sends them that way.
 - **Missing or hidden numbers** are allowed in version 1.
 - Keep the matching logic in plain Kotlin with no Android imports, so it can be unit tested.
+- **In a rule, bare digits mean a country code:** typing `213` saves `+213`. The editor refuses prefixes that match no country
+  code, so a half-typed `+2` cannot block most of Africa.
 - Rules must load quickly from a cold start, since the app may not be running when a call arrives.
 
 ### Privacy
@@ -119,7 +121,6 @@ Show the owner a few icon and main-screen options before settling on one. Light 
 
 ## Next steps
 
-1. Install on the phone and run phone tests 3 and 4. Test 3 needs a temporary rule, so build rule editing (item 3) first
-   or wait for a real +213 call.
+1. Install on the phone and run phone tests 3 and 4.
 2. Show the owner icon and main-screen options. The current icon is a placeholder.
 3. Build the rest of version 1.
