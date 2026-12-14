@@ -3,32 +3,12 @@
      sends calls from saved contacts to the screening service, so contacts always get through. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Only asked for when the owner turns on notifications for blocked calls. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <!-- Only asked for when the owner opens the call history editor or has blocked calls removed from the history. -->
-    <uses-permission android:name="android.permission.READ_CALL_LOG" />
-    <uses-permission android:name="android.permission.WRITE_CALL_LOG" />
-
-    <!-- Android gives these only to the phone's messaging app, so only while the owner is editing texts.
-         There is deliberately no SEND_SMS: Hushline can never send a text. -->
-    <uses-permission android:name="android.permission.READ_SMS" />
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.RECEIVE_MMS" />
-    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
 
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="false" />
-
-    <!-- Lets Hushline see the messaging app it has to hand back to. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.SENDTO" />
-            <data android:scheme="smsto" />
-        </intent>
-    </queries>
 
     <application
         android:name=".HushlineApp"
@@ -71,66 +51,5 @@
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
                 android:value="true" />
         </service>
-
-        <!-- What Android requires of a messaging app. TextSession switches these on for an editing session only. -->
-        <receiver
-            android:name=".texts.TextReceiver"
-            android:enabled="false"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_DELIVER" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".texts.PictureMessageReceiver"
-            android:enabled="false"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_WAP_PUSH">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER" />
-                <data android:mimeType="application/vnd.wap.mms-message" />
-            </intent-filter>
-        </receiver>
-
-        <service
-            android:name=".texts.QuickReplyService"
-            android:enabled="false"
-            android:exported="true"
-            android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
-            <intent-filter>
-                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="sms" />
-                <data android:scheme="smsto" />
-                <data android:scheme="mms" />
-                <data android:scheme="mmsto" />
-            </intent-filter>
-        </service>
-
-        <activity
-            android:name=".texts.ComposeActivity"
-            android:enabled="false"
-            android:exported="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar">
-            <intent-filter>
-                <action android:name="android.intent.action.SENDTO" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="sms" />
-                <data android:scheme="smsto" />
-                <data android:scheme="mms" />
-                <data android:scheme="mmsto" />
-            </intent-filter>
-        </activity>
-
-        <receiver
-            android:name=".texts.SessionReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.provider.action.DEFAULT_SMS_PACKAGE_CHANGED" />
-            </intent-filter>
-        </receiver>
     </application>
 </manifest>

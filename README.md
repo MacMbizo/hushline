@@ -7,13 +7,13 @@
 **An Android app that turns away calls by country code or number prefix, before the phone rings.**
 
 [![CI](https://github.com/MacMbizo/hushline/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MacMbizo/hushline/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.7.1-1F4E78)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.8.0-1F4E78)](CHANGELOG.md)
 [![Android 10+](https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white)](#build-and-install)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)](#built-with)
 [![Internet access: none](https://img.shields.io/badge/internet%20access-none-0D9488)](#privacy)
 [![Licence: AGPL-3.0](https://img.shields.io/badge/licence-AGPL--3.0-blue)](LICENSE)
 
-[Features](#features) · [Privacy](#privacy) · [Build and install](#build-and-install) · [Changelog](CHANGELOG.md)
+[Features](#features) · [Privacy](PRIVACY.md) · [Build and install](#build-and-install) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -40,24 +40,29 @@
 - Tests any number against your rules.
 - Saves rules and settings to a backup file.
 
-**Phone logs (opt-in)**
+**Phone logs (opt-in, `full` edition only)**
 
 - Searches, edits, adds and deletes calls in the phone's own history.
 - Can remove the calls it rejects from that history, so they show only in Hushline.
 - Searches, edits, adds and deletes plain texts (SMS). Hushline is the phone's messaging app while you do this.
 - Each editor can undo its last 20 changes.
 
+## Editions
+
+- **`play` (`com.macdonald.hushline`):** Google Play edition with call screening, rules, blocked log, number tester, backup/restore, and quick settings tile. Holds no Call Log, SMS, or battery-exemption permissions.
+- **`full` (`com.macdonald.hushline.full`):** Personal sideload edition that adds the opt-in Call history and Texts editors.
+
 ## Privacy
 
-Hushline uses Android's own call-screening role and needs no root.
+Hushline uses Android's own call-screening role and needs no root. See the full [Privacy Policy](PRIVACY.md).
 
-| Access | Used? |
-| --- | --- |
-| Internet | Never. The app does not have the permission. |
-| Contacts | Never. Android lets saved contacts through before Hushline is asked. |
-| Sending texts | Never. The app does not have the permission. |
-| Call history | Only if you use the call history editor or have blocked calls removed from the history. |
-| Reading texts | Only while you edit them. |
+| Access | `play` | `full` |
+| --- | --- | --- |
+| Internet | Never. | Never. |
+| Contacts | Never. Android lets saved contacts through before Hushline is asked. | Never. |
+| Sending texts | Never. | Never. |
+| Call history | Never. | Only if you open Call history or enable removing blocked calls from history. |
+| Reading texts | Never. | Only while you edit them. |
 
 If anything goes wrong while checking a call, the call is let through.
 
@@ -66,12 +71,13 @@ If anything goes wrong while checking a call, the call is let through.
 Needs the Android SDK (platform 37.0) and a JDK; Android Studio's bundled one works.
 
 ```sh
-./gradlew testDebugUnitTest
-./gradlew assembleRelease
-adb install -r --user 0 app/build/outputs/apk/release/app-release.apk
+./gradlew testPlayDebugUnitTest testFullDebugUnitTest
+./gradlew bundlePlayRelease      # Play Store AAB: app/build/outputs/bundle/playRelease/app-play-release.aab
+./gradlew assembleFullRelease    # Full sideload APK: app/build/outputs/apk/full/release/app-full-release.apk
+adb install -r --user 0 app/build/outputs/apk/full/release/app-full-release.apk
 ```
 
-Then open Hushline and tap **Turn on screening** and **Set to Unrestricted**.
+Then open Hushline and tap **Turn on screening** (and choose **Unrestricted** under Battery settings).
 
 ### Signing
 
@@ -97,6 +103,7 @@ Kotlin, Jetpack Compose with Material 3, Room and coroutines. Every push is test
 
 - [PLAN.md](PLAN.md): how it works, and its status
 - [POST_MVP.md](POST_MVP.md): the editors, and ideas considered
+- [PRIVACY.md](PRIVACY.md): privacy policy for Play Store and full editions
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version
 - [design](design/README.md): the icon and its colours
 

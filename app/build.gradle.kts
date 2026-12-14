@@ -21,8 +21,20 @@ android {
         applicationId = "com.macdonald.hushline"
         minSdk = 29
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.7.1"
+        versionCode = 9
+        versionName = "0.8.0"
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") {
+            dimension = "distribution"
+        }
+        create("full") {
+            dimension = "distribution"
+            applicationIdSuffix = ".full"
+            versionNameSuffix = "-full"
+        }
     }
 
     val hushlineKey = if (signingFile.exists()) {

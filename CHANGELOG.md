@@ -1,6 +1,14 @@
 # Changelog
 
-Newest first. Versions 0.1.0 to 0.7.1 were all built on 2026-12-04.
+Newest first. Versions 0.1.0 to 0.7.1 were all built on 2026-12-04, and 0.8.0 on 2026-12-14.
+
+## 0.8.0
+
+- Two editions. `play` (`com.macdonald.hushline`) is for Google Play: screening, rules, log, number tester, backup and the quick settings tile, with no call log, SMS or battery-exemption permissions.
+- `full` (`com.macdonald.hushline.full`, shown as Hushline Full) is for sideloading and keeps the call history and text editors and the removal of blocked calls from the history.
+- In `play`, the battery card opens the app's settings page so the owner can choose Unrestricted there.
+- Privacy policy in [PRIVACY.md](PRIVACY.md).
+- CI builds and tests both editions, and fails if the `play` build asks for a restricted permission.
 
 ## 0.7.1
 

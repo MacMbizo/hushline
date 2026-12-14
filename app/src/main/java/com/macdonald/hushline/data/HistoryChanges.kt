@@ -4,6 +4,18 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import org.json.JSONObject
+
+/** Every column of one call or text, including ones only the phone's maker knows, so it can be put back as it was. */
+typealias HistoryRow = Map<String, Any?>
+
+fun HistoryRow.toJson(): String =
+    JSONObject().also { json -> forEach { (column, value) -> json.put(column, value ?: JSONObject.NULL) } }.toString()
+
+fun historyRowOf(json: String): HistoryRow {
+    val saved = JSONObject(json)
+    return saved.keys().asSequence().associateWith { column -> saved.get(column).takeIf { it != JSONObject.NULL } }
+}
 
 enum class ChangeKind { ADD, EDIT, DELETE }
 

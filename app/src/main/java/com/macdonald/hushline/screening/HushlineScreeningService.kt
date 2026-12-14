@@ -3,11 +3,11 @@ package com.macdonald.hushline.screening
 import android.telecom.Call
 import android.telecom.CallScreeningService
 import android.util.Log
+import com.macdonald.hushline.FlavorExtras
 import com.macdonald.hushline.HushlineApp
 import com.macdonald.hushline.core.CallDecider
 import com.macdonald.hushline.core.Decision
 import com.macdonald.hushline.data.BlockedCallEntity
-import com.macdonald.hushline.data.CallHistoryStore
 import com.macdonald.hushline.data.pruneBlocked
 import com.macdonald.hushline.data.screeningConfig
 import com.macdonald.hushline.data.toAppSettings
@@ -86,11 +86,12 @@ class HushlineScreeningService : CallScreeningService() {
 
     /** Android adds the rejected call to its history a moment after this service has answered, so look more than once. */
     private suspend fun removeFromHistory(app: HushlineApp) {
+        if (!FlavorExtras.hasPhoneLogTools) return
         try {
             val since = app.dao.settings().toAppSettings().removeFromHistorySince ?: return
             repeat(HISTORY_TRIES) {
                 delay(HISTORY_WAIT_MILLIS)
-                if (CallHistoryStore.removeRejected(app, since) > 0) return
+                if (FlavorExtras.removeRejectedFromHistory(app, since) > 0) return
             }
         } catch (e: Exception) {
             Log.e(TAG, "Call was blocked but could not be removed from the history", e)

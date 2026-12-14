@@ -1,7 +1,6 @@
 package com.macdonald.hushline.ui
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.StatusBarManager
 import android.app.role.RoleManager
@@ -85,6 +84,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.macdonald.hushline.FlavorExtras
 import com.macdonald.hushline.HushlineApp
 import com.macdonald.hushline.R
 import com.macdonald.hushline.core.Countries
@@ -94,10 +94,7 @@ import com.macdonald.hushline.data.AllowedNumberEntity
 import com.macdonald.hushline.data.AppSettings
 import com.macdonald.hushline.data.Backup
 import com.macdonald.hushline.data.BackupException
-import com.macdonald.hushline.data.CALL_HISTORY_PERMISSIONS
-import com.macdonald.hushline.data.CallHistoryStore
 import com.macdonald.hushline.data.RuleEntity
-import com.macdonald.hushline.data.canEditCallHistory
 import com.macdonald.hushline.data.pauseUntil
 import com.macdonald.hushline.data.pruneBlocked
 import com.macdonald.hushline.data.screeningConfig
@@ -111,7 +108,6 @@ import com.macdonald.hushline.data.toAppSettings
 import com.macdonald.hushline.screening.BlockedNotifier
 import com.macdonald.hushline.screening.PauseTileService
 import com.macdonald.hushline.screening.holdsScreeningRole
-import com.macdonald.hushline.texts.TextSession
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -149,8 +145,8 @@ private fun readHealth(context: Context): Health {
         batteryUnrestricted = context.getSystemService(PowerManager::class.java)
             .isIgnoringBatteryOptimizations(context.packageName),
         notificationsAllowed = BlockedNotifier.isAllowed(context),
-        historyAllowed = canEditCallHistory(context),
-        editingTexts = TextSession.isActive(context),
+        historyAllowed = FlavorExtras.canEditCallHistory(context),
+        editingTexts = FlavorExtras.isEditingTexts(context),
     )
 }
 
@@ -164,7 +160,6 @@ private fun requestPauseTile(context: Context, onAlreadyAdded: () -> Unit) {
     ) { result -> if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED) onAlreadyAdded() }
 }
 
-@SuppressLint("BatteryLife")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(app: HushlineApp) {
@@ -173,8 +168,7 @@ fun MainScreen(app: HushlineApp) {
     // Role and battery settings can change outside the app, so look again every time it comes back.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         health = readHealth(context)
-        TextSession.refresh(context)
-        app.scope.launch { TextSession.checkHandedBack(context) }
+        FlavorExtras.onResume(context, app)
     }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         health = readHealth(context)
@@ -279,8 +273,9 @@ fun MainScreen(app: HushlineApp) {
     }
 
     fun setRemoveFromHistory(on: Boolean) {
+        if (!FlavorExtras.hasPhoneLogTools) return
         if (on && !health.historyAllowed) {
-            askForHistory.launch(CALL_HISTORY_PERMISSIONS)
+            askForHistory.launch(FlavorExtras.callHistoryPermissions)
         } else {
             app.scope.launch { app.dao.setRemoveFromHistory(on) }
         }
@@ -288,10 +283,11 @@ fun MainScreen(app: HushlineApp) {
 
     // Catches calls whose history entry appeared only after the screening service had gone.
     LaunchedEffect(health, settings.removeFromHistorySince) {
+        if (!FlavorExtras.hasPhoneLogTools) return@LaunchedEffect
         val since = settings.removeFromHistorySince ?: return@LaunchedEffect
         withContext(Dispatchers.IO) {
             try {
-                CallHistoryStore.removeRejected(app, since)
+                FlavorExtras.removeRejectedFromHistory(app, since)
             } catch (e: Exception) {
                 Log.e("Hushline", "Tidying the call history failed", e)
             }
@@ -501,7 +497,7 @@ fun MainScreen(app: HushlineApp) {
         },
     ) { insets ->
         if (showingHistory) {
-            CallHistoryScreen(
+            FlavorExtras.CallHistoryHost(
                 app = app,
                 homeCode = settings.homeCode,
                 insets = insets,
@@ -515,7 +511,7 @@ fun MainScreen(app: HushlineApp) {
             return@Scaffold
         }
         if (showingTexts) {
-            TextsScreen(
+            FlavorExtras.TextsHost(
                 app = app,
                 homeCode = settings.homeCode,
                 insets = insets,
@@ -561,13 +557,15 @@ fun MainScreen(app: HushlineApp) {
                     }
                     if (health.backgroundRestricted || !health.batteryUnrestricted) {
                         item {
-                            BatteryCard(health.backgroundRestricted) {
-                                val appUri = Uri.fromParts("package", context.packageName, null)
-                                val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri)
-                                val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri)
+                            BatteryCard(health.backgroundRestricted, FlavorExtras.canRequestBatteryPrompt) {
+                                val target = FlavorExtras.batterySettingsIntent(context, health.backgroundRestricted)
+                                val details = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null),
+                                )
                                 // A restricted app can only be released from its own settings page.
                                 try {
-                                    launcher.launch(if (health.backgroundRestricted) details else request)
+                                    launcher.launch(target)
                                 } catch (_: ActivityNotFoundException) {
                                     launcher.launch(details)
                                 }
@@ -731,21 +729,23 @@ fun MainScreen(app: HushlineApp) {
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item { SectionLabel("Phone logs (opt-in)") }
-                    item {
-                        SwissCard {
-                            LinkRow(
-                                title = "Call history",
-                                detail = "Search, correct, add or delete calls, with undo",
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            ) { showingHistory = true }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            LinkRow(
-                                title = "Texts",
-                                detail = "Search, correct, add or delete plain texts, with undo",
-                                badge = "Active".takeIf { health.editingTexts },
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                            ) { showingTexts = true }
+                    if (FlavorExtras.hasPhoneLogTools) {
+                        item { SectionLabel("Phone logs (opt-in)") }
+                        item {
+                            SwissCard {
+                                LinkRow(
+                                    title = "Call history",
+                                    detail = "Search, correct, add or delete calls, with undo",
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                ) { showingHistory = true }
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                LinkRow(
+                                    title = "Texts",
+                                    detail = "Search, correct, add or delete plain texts, with undo",
+                                    badge = "Active".takeIf { health.editingTexts },
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                ) { showingTexts = true }
+                            }
                         }
                     }
 
@@ -766,14 +766,16 @@ fun MainScreen(app: HushlineApp) {
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 onChange = ::setNotify,
                             )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            SwitchRow(
-                                title = "Remove blocked calls from the phone's history",
-                                detail = "Rejected calls then show only in Hushline",
-                                checked = settings.removeFromHistorySince != null && health.historyAllowed,
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                onChange = ::setRemoveFromHistory,
-                            )
+                            if (FlavorExtras.hasPhoneLogTools) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                SwitchRow(
+                                    title = "Remove blocked calls from the phone's history",
+                                    detail = "Rejected calls then show only in Hushline",
+                                    checked = settings.removeFromHistorySince != null && health.historyAllowed,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    onChange = ::setRemoveFromHistory,
+                                )
+                            }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             LinkRow(
                                 title = "Keep blocked calls",
@@ -1016,7 +1018,7 @@ private fun HeroStatusCard(
 private data class Quad(val bg: Color, val fg: Color, val title: String, val body: String)
 
 @Composable
-private fun BatteryCard(restricted: Boolean, onFix: () -> Unit) {
+private fun BatteryCard(restricted: Boolean, canRequestPrompt: Boolean, onFix: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1040,10 +1042,10 @@ private fun BatteryCard(restricted: Boolean, onFix: () -> Unit) {
                 )
             }
             Text(
-                if (restricted) {
-                    "Calls may slip through. Open Battery on the next screen and choose Unrestricted."
-                } else {
-                    "Set battery use to Unrestricted so the phone does not put Hushline to sleep. It only runs when a call arrives."
+                when {
+                    restricted -> "Calls may slip through. Open Battery on the next screen and choose Unrestricted."
+                    canRequestPrompt -> "Set battery use to Unrestricted so the phone does not put Hushline to sleep. It only runs when a call arrives."
+                    else -> "Open Battery on the next screen and choose Unrestricted so the phone does not put Hushline to sleep. It only runs when a call arrives."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onTertiaryContainer,
@@ -1052,7 +1054,7 @@ private fun BatteryCard(restricted: Boolean, onFix: () -> Unit) {
                 onClick = onFix,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(14.dp),
-            ) { Text(if (restricted) "Open settings" else "Set to Unrestricted") }
+            ) { Text(if (restricted || !canRequestPrompt) "Open settings" else "Set to Unrestricted") }
         }
     }
 }

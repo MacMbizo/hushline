@@ -33,12 +33,21 @@ jobs:
           java-version: 21
           cache: gradle
 
-      - name: Unit tests
-        run: ./gradlew testDebugUnitTest
+      - name: Unit tests (play and full)
+        run: ./gradlew testPlayDebugUnitTest testFullDebugUnitTest
 
-      # There is no signing key here, so this release build is unsigned and only proves that it builds.
-      - name: Lint and release build
-        run: ./gradlew lintRelease assembleRelease
+      # There is no signing key here, so release builds are unsigned and only prove that both flavours build cleanly.
+      - name: Lint and release builds
+        run: ./gradlew lintPlayRelease lintFullRelease bundlePlayRelease assembleFullRelease
+
+      - name: Check that playRelease manifest has no restricted permissions
+        run: |
+          manifest="app/build/intermediates/merged_manifests/playRelease/processPlayReleaseManifest/AndroidManifest.xml"
+          test -f "$manifest"
+          if grep -Eq 'READ_CALL_LOG|WRITE_CALL_LOG|READ_SMS|RECEIVE_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|REQUEST_IGNORE_BATTERY_OPTIMIZATIONS|SMS_DELIVER' "$manifest"; then
+            echo "::error::Restricted permission or SMS component found in playRelease manifest"
+            exit 1
+          fi
 
       - name: Check that the database schemas are committed
         run: test -z "$(git status --porcelain app/schemas)"

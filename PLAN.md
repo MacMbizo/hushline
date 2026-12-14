@@ -4,7 +4,7 @@ An Android app that turns away calls by country code or number prefix, before th
 
 **Status (2026-12-04):** version 1 (all nine items below) was finished in 0.4.0, 0.5.0 added the blocking extras from
 [POST_MVP.md](POST_MVP.md), 0.6.0 its call history editor, and 0.7.0
-its text editor. 0.7.1 is a new design with Status, Rules, Log and Tools tabs. All are tested on the emulator, and the owner has tried the call history editor on the phone. The owner's phone has had Hushline since 0.3.0, with screening
+its text editor. 0.7.1 is a new design with Status, Rules, Log and Tools tabs, and 0.8.0 (2026-12-14) splits the app into a `play` edition without the phone-log editors and a `full` sideload edition with them. All are tested on the emulator, and the owner has tried the call history editor on the phone. The owner's phone has had Hushline since 0.3.0, with screening
 on and battery use Unrestricted. The phone tests wait until the owner can borrow a second phone.
 The project was first called Doorkeeper, and its folder still is.
 
