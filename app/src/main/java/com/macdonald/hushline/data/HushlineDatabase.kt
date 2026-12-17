@@ -18,6 +18,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.macdonald.hushline.FlavorExtras
 import com.macdonald.hushline.core.PhoneNumbers
 import com.macdonald.hushline.core.PrefixRule
 import com.macdonald.hushline.core.ScreeningConfig
@@ -320,7 +321,9 @@ abstract class HushlineDatabase : RoomDatabase() {
                 .addCallback(object : Callback() {
                     // Runs once, when the database is first created, so deleting the rule later sticks.
                     override fun onCreate(db: SupportSQLiteDatabase) {
-                        db.execSQL("INSERT INTO rules (prefix, label, enabled) VALUES ('+213', '', 1)")
+                        if (FlavorExtras.seedDefaultPrefix) {
+                            db.execSQL("INSERT INTO rules (prefix, label, enabled) VALUES ('+213', '', 1)")
+                        }
                     }
                 })
                 .build()

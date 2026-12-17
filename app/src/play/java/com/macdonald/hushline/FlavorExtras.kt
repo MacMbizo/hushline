@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 object FlavorExtras {
     const val hasPhoneLogTools: Boolean = false
     const val canRequestBatteryPrompt: Boolean = false
+    const val seedDefaultPrefix: Boolean = false
     val callHistoryPermissions: Array<String> = emptyArray()
 
     fun canEditCallHistory(context: Context): Boolean = false

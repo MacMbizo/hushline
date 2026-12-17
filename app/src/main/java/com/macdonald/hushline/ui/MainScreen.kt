@@ -5,6 +5,8 @@ import android.app.ActivityManager
 import android.app.StatusBarManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -117,6 +119,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val NEW_ENTRY = 0L
+private const val PRIVACY_POLICY_URL = "https://github.com/MacMbizo/hushline/blob/main/PRIVACY.md"
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     STATUS("Status", NavStatusIcon),
@@ -195,6 +198,7 @@ fun MainScreen(app: HushlineApp) {
     var choosingTrusted by rememberSaveable { mutableStateOf(false) }
     var choosingKeep by rememberSaveable { mutableStateOf(false) }
     var backingUp by rememberSaveable { mutableStateOf(false) }
+    var showingPrivacy by rememberSaveable { mutableStateOf(false) }
     var restoring by remember { mutableStateOf<Backup?>(null) }
 
     val snackbar = remember { SnackbarHostState() }
@@ -334,6 +338,18 @@ fun MainScreen(app: HushlineApp) {
                 openBackup.launch(arrayOf("*/*"))
             },
             onDismiss = { backingUp = false },
+        )
+    }
+    if (showingPrivacy) {
+        PrivacyDialog(
+            policyUrl = PRIVACY_POLICY_URL,
+            onCopyUrl = {
+                context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("Hushline privacy policy", PRIVACY_POLICY_URL))
+                showingPrivacy = false
+                say("Privacy policy link copied")
+            },
+            onDismiss = { showingPrivacy = false },
         )
     }
     restoring?.let { backup ->
@@ -803,6 +819,17 @@ fun MainScreen(app: HushlineApp) {
                                     requestPauseTile(context) { say("The Hushline button is already in your quick settings") }
                                 }
                             }
+                        }
+                    }
+
+                    item { SectionLabel("Privacy & about") }
+                    item {
+                        SwissCard {
+                            LinkRow(
+                                title = "Privacy policy",
+                                detail = "Offline only · Nothing leaves this phone",
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            ) { showingPrivacy = true }
                         }
                     }
                 }

@@ -124,3 +124,22 @@ fun RestoreDialog(backup: Backup, onConfirm: () -> Unit, onDismiss: () -> Unit) 
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+@Composable
+fun PrivacyDialog(policyUrl: String, onCopyUrl: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Privacy policy") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Hushline works completely offline on this phone. Nothing leaves your device.")
+                Text("• Internet: never requested.\n• Contacts: never requested. Android lets saved contacts ring through before Hushline is asked.")
+                Text("• Rules, settings and the blocked-call list stay on this device and are excluded from cloud backup.")
+                Text("• Open-source licence: AGPL-3.0.")
+                Text("Full policy:\n$policyUrl")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        dismissButton = { TextButton(onClick = onCopyUrl) { Text("Copy link") } },
+    )
+}

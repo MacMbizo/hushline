@@ -57,6 +57,9 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = hushlineKey
+            vcsInfo {
+                include = false
+            }
         }
     }
 

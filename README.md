@@ -28,7 +28,7 @@
 
 **Blocking**
 
-- Blocks any country code or longer prefix you add. `+213` (Algeria) is there from the start.
+- Blocks any country code or longer prefix you add (`+213` is preloaded in the `full` edition; `play` starts empty).
 - Can block all foreign numbers, except countries you choose to let through.
 - Rejects matching calls, or only silences them, for each prefix.
 - Always lets saved contacts and chosen numbers through.

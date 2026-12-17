@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 object FlavorExtras {
     const val hasPhoneLogTools: Boolean = true
     const val canRequestBatteryPrompt: Boolean = true
+    const val seedDefaultPrefix: Boolean = true
     val callHistoryPermissions: Array<String> = CALL_HISTORY_PERMISSIONS
 
     fun canEditCallHistory(context: Context): Boolean =
