@@ -1,6 +1,12 @@
 # Changelog
 
-Newest first. Versions 0.1.0 to 0.7.1 were all built on 2026-12-04, and 0.8.0 on 2026-12-14.
+Newest first. Versions 0.1.0 to 0.7.1 were all built on 2026-12-04, 0.8.0 on 2026-12-14 and 0.8.1 on 2026-12-24.
+
+## 0.8.1
+
+- `play` starts with no blocked prefixes. `full` still starts with `+213`.
+- The privacy policy can be read in the app, under Tools, without internet.
+- Release builds no longer include details of the source commit they were built from.
 
 ## 0.8.0
 
